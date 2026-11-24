@@ -1,0 +1,74 @@
+{
+  "name": "IEC104 协议异常注入攻击 (协议异常型)",
+  "category": "protocol_invalid",
+  "source_device": "攻击者伪造的 IEC104 客户端",
+  "target_device": "SCADA 主站",
+  "source_ip": "10.6.6.66",
+  "target_ip": "192.168.10.10",
+  "source_port": 51337,
+  "target_port": 2404,
+  "duration_seconds": 2.0,
+  "description": "故意构造协议异常的 IEC104 流量，用于测试检测器能否发现越界字段与非法状态转换。注意：本场景包含下列故意设置的异常：(1) IOA 越界到 20000000（超过 24 位上限 16777215）；(2) 归一化测量值 5.0 越界（合法范围 -1.0..1.0）；(3) 在 STARTDT con 之前就发送 I 帧；(4) 跳过 STARTDT 握手直接发 I 帧。这些异常必须被如实标记为不合规，校验器不得自动修复。",
+  "provenance": "fixture",
+  "events": [
+    {
+      "kind": "control",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.0,
+      "note": "异常 1+2: 在 STARTDT 握手前发送 I 帧，且 IOA 与归一化值均越界",
+      "asdu": {
+        "type_id": 9,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 20000000,
+        "value": 5.0,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control_function",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.5,
+      "note": "迟到的 STARTDT act（状态顺序异常）",
+      "control_function": { "function": 1, "test": false }
+    },
+    {
+      "kind": "control_function",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.55,
+      "note": "STARTDT con",
+      "control_function": { "function": 2, "test": false }
+    },
+    {
+      "kind": "control",
+      "direction": "control_to_monitor",
+      "offset_seconds": 1.0,
+      "note": "异常 3: 标度化值越界（40000 > 32767）",
+      "asdu": {
+        "type_id": 11,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 300,
+        "value": 40000,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control_function",
+      "direction": "control_to_monitor",
+      "offset_seconds": 1.5,
+      "note": "STOPDT act",
+      "control_function": { "function": 4, "test": false }
+    }
+  ]
+}

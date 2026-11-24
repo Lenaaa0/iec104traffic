@@ -1,0 +1,145 @@
+{
+  "name": "IEC104 遥测重放攻击 (协议合法型)",
+  "category": "protocol_valid",
+  "source_device": "被入侵的 RTU (伪造遥测源)",
+  "target_device": "SCADA 主站",
+  "source_ip": "192.168.10.20",
+  "target_ip": "192.168.10.10",
+  "source_port": 2404,
+  "target_port": 45001,
+  "duration_seconds": 5.0,
+  "description": "攻击者伪装成 RTU 向 SCADA 主站持续发送大量协议完全合法的遥测帧（重放真实遥测值），制造数据完整性破坏与主站负载上升。所有协议字段合法，因此协议合规率应当很高——攻击性体现在语义层而非协议层。",
+  "provenance": "fixture",
+  "events": [
+    {
+      "kind": "control_function",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.0,
+      "note": "请求启用数据传输",
+      "control_function": { "function": 1, "test": false }
+    },
+    {
+      "kind": "control_function",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.02,
+      "note": "确认启用数据传输",
+      "control_function": { "function": 2, "test": false }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.05,
+      "note": "重放的归一化遥测 (伪造电压值)",
+      "asdu": {
+        "type_id": 9,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 200,
+        "value": 0.98,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.06,
+      "note": "重放的归一化遥测 (伪造电流值)",
+      "asdu": {
+        "type_id": 9,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 201,
+        "value": 0.97,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.07,
+      "note": "重放的标度化遥测",
+      "asdu": {
+        "type_id": 11,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 202,
+        "value": 8888,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.08,
+      "note": "重放的短浮点遥测",
+      "asdu": {
+        "type_id": 13,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 203,
+        "value": 3.14159,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.09,
+      "note": "重放的单点状态 (断路器分闸)",
+      "asdu": {
+        "type_id": 1,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 204,
+        "value": 1,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "supervisory",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.2,
+      "note": "主站确认已收到的 5 个 I 帧",
+      "supervisory": { "n_r": 5 }
+    },
+    {
+      "kind": "control_function",
+      "direction": "control_to_monitor",
+      "offset_seconds": 2.0,
+      "note": "请求停止数据传输",
+      "control_function": { "function": 4, "test": false }
+    },
+    {
+      "kind": "control_function",
+      "direction": "monitor_to_control",
+      "offset_seconds": 2.02,
+      "note": "确认停止数据传输",
+      "control_function": { "function": 8, "test": false }
+    }
+  ]
+}

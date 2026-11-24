@@ -1,0 +1,196 @@
+--- a/iec104_native/sandi2/generate.py
++++ b/iec104_native/sandi2/generate.py
+@@ -87,40 +87,52 @@
+         return outputs
+ 
+     def assemble(self, codes, ep, base, rng):
+-        c,port,s=ep
+-        flow=TcpFlowBuilder(TcpEndpoint(f"192.0.2.{c}",port),TcpEndpoint(f"198.51.100.{s}",2404),base_timestamp=base)
+-        flow.handshake()
+-        flow.send_data_at(CLIENT,bytes.fromhex("680407000000"),.004)
+-        flow.send_data_at(SERVER,bytes.fromhex("68040b000000"),.005)
+-        offset=5000; times=[];expected=[];mem={};sent=[0,0];types=Counter();multi=0
+-        gaps=[];revisit=[];last={};changes=[]
+-        for i,code in enumerate(codes):
+-            layout=self.layouts[code];server,frames=layout; ctrl=[]
+-            gap=rng.choice(self.fields['gaps'][code]);gaps.append(gap);offset+=gap
+-            when=round(base*1e6)+offset
+-            values,lags=draw_fields(layout,self.fields,rng,mem,i,self.context)
+-            for f in frames:
+-                if f[0]=='I':
+-                    ctrl.append(struct.pack('<HH',2*(sent[server]%32768),2*(sent[not server]%32768)))
+-                    sent[server]+=1;types[f[1]]+=1
+-                else:ctrl.append(struct.pack('<HH',1,2*(sent[not server]%32768)))
+-            vi=iter(values)
+-            for k in points(layout):
+-                if not FORM[k[2]][0]:continue
+-                val=next(vi)
+-                if k[2] in (34,36):
+-                    if k in last:
+-                        ot,ov=last[k];revisit.append((when-ot)/1000);changes.append(abs(val-ov))
+-                    last[k]=(when,val)
+-            multi+=int(len(frames)>1)
+-            raw=serialize(layout,values,lags,ctrl,when//1000)
+-            flow.send_data_at(SERVER if server else CLIENT,raw,offset/1e6)
+-            times.append(when/1e6);expected.append(raw)
+-        flow.teardown()
+-        packets=flow.packets
+-        for packet,t in zip(packets[5:-3],times):packet.time=t
+-        return packets,expected,dict(types=types,multi=multi,gaps_us=gaps,revisit_ms=revisit,abs_changes=changes)
++        def events():
++            memory = {}
++            for i, code in enumerate(codes):
++                layout = self.layouts[code]
++                gap = rng.choice(self.fields["gaps"][code])
++                values, lags = draw_fields(layout, self.fields, rng, memory, i, self.context)
++                yield layout, gap, values, lags
+ 
++        return assemble_events(events(), ep, base)
++
++
++def assemble_events(events, ep, base):
++    """Encode supplied application events into a complete TCP/STARTDT capture."""
++    c,port,s=ep
++    flow=TcpFlowBuilder(TcpEndpoint(f"192.0.2.{c}",port),TcpEndpoint(f"198.51.100.{s}",2404),base_timestamp=base)
++    flow.handshake()
++    flow.send_data_at(CLIENT,bytes.fromhex("680407000000"),.004)
++    flow.send_data_at(SERVER,bytes.fromhex("68040b000000"),.005)
++    offset=5000; times=[];expected=[];sent=[0,0];types=Counter();multi=0
++    gaps=[];revisit=[];last={};changes=[]
++    for layout,gap,values,lags in events:
++        server,frames=layout; ctrl=[]
++        gaps.append(gap);offset+=gap
++        when=round(base*1e6)+offset
++        for f in frames:
++            if f[0]=='I':
++                ctrl.append(struct.pack('<HH',2*(sent[server]%32768),2*(sent[not server]%32768)))
++                sent[server]+=1;types[f[1]]+=1
++            else:ctrl.append(struct.pack('<HH',1,2*(sent[not server]%32768)))
++        vi=iter(values)
++        for k in points(layout):
++            if not FORM[k[2]][0]:continue
++            val=next(vi)
++            if k[2] in (34,36):
++                if k in last:
++                    ot,ov=last[k];revisit.append((when-ot)/1000);changes.append(abs(val-ov))
++                last[k]=(when,val)
++        multi+=int(len(frames)>1)
++        raw=serialize(layout,values,lags,ctrl,when//1000)
++        flow.send_data_at(SERVER if server else CLIENT,raw,offset/1e6)
++        times.append(when/1e6);expected.append(raw)
++    flow.teardown()
++    packets=flow.packets
++    for packet,t in zip(packets[5:-3],times):packet.time=t
++    return packets,expected,dict(types=types,multi=multi,gaps_us=gaps,revisit_ms=revisit,abs_changes=changes)
++
+ def validate(path,budgets,expected):
+     groups={}
+     with PcapReader(str(path)) as reader:
+@@ -146,16 +158,19 @@
+                     if tx!=2*(sent[d]%32768):raise ValueError("N(S)")
+                     sent[d]+=1
+ 
+-def write(model,budgets,seed,path,report_path,stage,instruction=None):
++def write(model,budgets,seed,path,report_path,stage,instruction=None,station=None):
+     rng=random.Random(seed)
+     gpu_rng=torch.Generator(device='cuda').manual_seed(seed)
+-    endpoints=[rng.choice(model.fields["endpoints"]) for _ in budgets]
+-    blocks=model.sequences([b-8 for b in budgets],gpu_rng,endpoints if stage=="final" else None)
+-    all_packets=[]; expected=[];stats=[];base=1700000000.;used=set()
++    pool=[ep for ep in model.fields["endpoints"] if station is None or ep[-1]==station]
++    if not pool:raise ValueError(f"No training endpoints for station {station}")
++    endpoints=[rng.choice(pool) for _ in budgets]
++    blocks=model.sequences([b-8 for b in budgets],gpu_rng,endpoints if stage in ("final","peft") else None)
++    all_packets=[]; expected=[];stats=[];base=1700000000.;used=set();assigned=[]
+     for i,block in enumerate(blocks):
+         c,port,s=endpoints[i]
+         while (c,port,s) in used or port==2404:port=1024+(port-1023)%64512
+         used.add((c,port,s))
++        assigned.append((c,port,s))
+         packets,raw,summary=model.assemble(block,(c,port,s),base,rng)
+         base=float(packets[-1].time)+1
+         expected.append(raw);stats.append(summary);all_packets.extend(packets)
+@@ -164,7 +179,7 @@
+     path.parent.mkdir(parents=True,exist_ok=True);report_path.parent.mkdir(parents=True,exist_ok=True)
+     with TemporaryDirectory(dir=path.parent) as d:
+         tmp=Path(d)/'pending.pcap';wrpcap(str(tmp),all_packets);validate(tmp,budgets,expected);tmp.replace(path)
+-    report=dict(stage=stage,seed=seed,instruction=instruction,budgets=budgets,stats=stats,verified=True)
++    report=dict(stage=stage,seed=seed,instruction=instruction,budgets=budgets,endpoints=assigned,stats=stats,verified=True)
+     report_path.write_text(json.dumps(report))
+     return report
+ 
+@@ -174,4 +189,5 @@
+         req,_=checked_request(args.instruction,reader);del reader;gc.collect()
+     else:req=PacketRequest(args.sessions,args.packets,'total')
+     model=Generator();model.select('final')
+-    write(model,req.budgets(),args.seed,args.out,args.report or Path(args.out).with_suffix('.report.json'),'final',args.instruction)
++    write(model,req.budgets(),args.seed,args.out,args.report or Path(args.out).with_suffix('.report.json'),
++          'final',args.instruction,getattr(args,"sandi_station",None))
+--- a/iec104_native/scripts/make_demo_pcap.py
++++ b/iec104_native/scripts/make_demo_pcap.py
+@@ -108,8 +108,10 @@
+         choices=("synthetic", "sherlock", "replay"),
+         default="sherlock",
+     )
+-    parser.add_argument("--engine", choices=("sandi", "sandi-v1", "sherlock"),
+-                        help="中文指令默认使用 SANDI 统一适配器")
++    parser.add_argument("--engine", choices=("sandi-peft", "sandi2", "sandi", "sandi-v1", "sherlock"),
++                        help="中文指令默认使用 sandi-peft，sandi2 为冻结 ChatGLM2 基线")
++    parser.add_argument("--sandi-adapter", type=Path, help="sandi-peft 权重文件")
++    parser.add_argument("--sandi-station", type=int, help="按训练集匿名站点编号固定生成端点")
+     from iec104_native.sandi_flow.generate import add_options
+     add_options(parser)
+     parser.add_argument("--instruction", help="按中文指令生成精确包数的普通 IEC-104 PCAP")
+@@ -149,22 +151,33 @@
+     parser.add_argument("--out")
+     parser.add_argument("--report")
+     args = parser.parse_args()
++    legacy_options = (args.device != "cuda" or args.dtype != "float16"
++                      or args.flow_peft != str(ROOT / "iec104_native/output/sandi_flow_v1/unified_prefix")
++                      or Path(args.model_path).resolve() != (ROOT / "models/chatglm2/chatglm2-6b").resolve())
+     if args.engine is None:
+-        args.engine = "sandi" if args.instruction is not None or args.packets is not None else "sherlock"
++        if args.instruction is not None or args.packets is not None:
++            args.engine = "sandi-v1" if legacy_options and args.sandi_adapter is None else "sandi-peft"
++        else:
++            args.engine = "sherlock"
++    if args.sandi_adapter is not None and args.engine != "sandi-peft":
++        parser.error("--sandi-adapter 适用于 sandi-peft")
++    if args.sandi_station is not None and args.engine not in ("sandi-peft", "sandi2", "sandi"):
++        parser.error("--sandi-station 适用于 sandi-peft 和 sandi2")
+     if args.engine == "sherlock" and args.packets is not None:
+         parser.error("--packets 适用于 SANDI。Sherlock 可以通过 --instruction 指定包数")
+-    if args.engine in ("sandi", "sandi-v1"):
++    if args.engine in ("sandi-peft", "sandi2", "sandi", "sandi-v1"):
+         if args.max_events is not None or args.keep_alive:
+             parser.error("SANDI 使用完整连接和总包数，请用 --packets 或 --instruction")
+         if args.instruction is not None and (args.sessions is not None or args.packets is not None):
+             parser.error("使用中文指令时请在指令中指定连接数")
+         args.packets = 32 if args.packets is None else args.packets
+         args.sessions = 1 if args.sessions is None else args.sessions
+-        if args.engine == "sandi" and (args.device != "cuda" or args.dtype != "float16"
+-                or args.flow_peft != str(ROOT / "iec104_native/output/sandi_flow_v1/unified_prefix")
+-                or Path(args.model_path).resolve() != (ROOT / "models/chatglm2/chatglm2-6b").resolve()):
++        if args.engine == "sandi" and legacy_options and args.sandi_station is None:
+             args.engine = "sandi-v1"
+-        folder = "sandi2" if args.engine == "sandi" else "sandi_flow_v1"
++        if args.engine == "sandi-peft" and args.device != "cuda":
++            parser.error("sandi-peft 需要 CUDA")
++        folder = {"sandi-peft": "sandi_peft", "sandi2": "sandi2", "sandi": "sandi2",
++                  "sandi-v1": "sandi_flow_v1"}[args.engine]
+         args.out = args.out or str(ROOT / "iec104_native/output" / folder / "flow.pcap")
+         return args
+     if args.instruction is not None and (args.sessions is not None or args.max_events is not None):
+@@ -216,8 +229,10 @@
+ 
+ def main() -> int:
+     args = get_args()
+-    if args.engine in ("sandi", "sandi-v1"):
+-        if args.engine == "sandi":
++    if args.engine in ("sandi-peft", "sandi2", "sandi", "sandi-v1"):
++        if args.engine == "sandi-peft":
++            from iec104_native.sandi_peft.generate import generate
++        elif args.engine in ("sandi2", "sandi"):
+             from iec104_native.sandi2.generate import generate
+         else:
+             from iec104_native.sandi_flow.generate import generate

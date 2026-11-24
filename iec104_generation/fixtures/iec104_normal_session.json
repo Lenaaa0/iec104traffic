@@ -1,0 +1,126 @@
+{
+  "name": "IEC104 正常遥测会话 (测试 fixture)",
+  "category": "protocol_valid",
+  "source_device": "SCADA 主站 (RTU 控制端)",
+  "target_device": "RTU 现场单元",
+  "source_ip": "192.168.10.10",
+  "target_ip": "192.168.10.20",
+  "source_port": 45001,
+  "target_port": 2404,
+  "duration_seconds": 3.0,
+  "description": "标准的 IEC 60870-5-104 会话：TCP 三次握手 -> STARTDT act/con -> 总召唤 -> 遥测数据 -> S 帧确认 -> STOPDT act/con -> TCP 四次挥手。本文件是人工编写的测试 fixture，不是模型生成结果。",
+  "provenance": "fixture",
+  "events": [
+    {
+      "kind": "control_function",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.0,
+      "note": "请求启用数据传输",
+      "control_function": { "function": 1, "test": false }
+    },
+    {
+      "kind": "control_function",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.05,
+      "note": "确认启用数据传输",
+      "control_function": { "function": 2, "test": false }
+    },
+    {
+      "kind": "control",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.1,
+      "note": "总召唤 (C_IC_NA_1, QOI=20 总召唤)",
+      "asdu": {
+        "type_id": 100,
+        "cot": 20,
+        "ca": 1,
+        "ioa": 0,
+        "value": null,
+        "quality": 20,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.2,
+      "note": "遥测响应：标度化测量值 (M_ME_NB_1)",
+      "asdu": {
+        "type_id": 11,
+        "cot": 20,
+        "ca": 1,
+        "ioa": 100,
+        "value": 2153,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.3,
+      "note": "遥测响应：归一化测量值 (M_ME_NA_1)",
+      "asdu": {
+        "type_id": 9,
+        "cot": 20,
+        "ca": 1,
+        "ioa": 101,
+        "value": 0.5,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "control",
+      "direction": "monitor_to_control",
+      "offset_seconds": 0.4,
+      "note": "遥测响应：单点信息 (M_SP_NA_1)",
+      "asdu": {
+        "type_id": 1,
+        "cot": 3,
+        "ca": 1,
+        "ioa": 102,
+        "value": 1,
+        "quality": 0,
+        "sq": false,
+        "num_objects": 1,
+        "negated": false,
+        "test": false,
+        "originator": 0
+      }
+    },
+    {
+      "kind": "supervisory",
+      "direction": "control_to_monitor",
+      "offset_seconds": 0.6,
+      "note": "S 帧确认收到的 3 个 I 帧 (N(R)=3)",
+      "supervisory": { "n_r": 3 }
+    },
+    {
+      "kind": "control_function",
+      "direction": "control_to_monitor",
+      "offset_seconds": 1.0,
+      "note": "请求停止数据传输",
+      "control_function": { "function": 4, "test": false }
+    },
+    {
+      "kind": "control_function",
+      "direction": "monitor_to_control",
+      "offset_seconds": 1.05,
+      "note": "确认停止数据传输",
+      "control_function": { "function": 8, "test": false }
+    }
+  ]
+}
