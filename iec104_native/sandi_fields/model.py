@@ -44,6 +44,18 @@ def load(path, model_path=MODEL_PATH):
     model = FieldModel(model_path)
     if set(state["weights"]) != {name for name, p in model.named_parameters() if p.requires_grad}:
         raise ValueError("Incompatible field adapter")
-    model.load_state_dict(state["weights"], strict=False)
+    weights = state["weights"]
+    own = model.state_dict()
+    compatible = {k: v for k, v in weights.items() if k in own and own[k].shape == v.shape}
+    model.load_state_dict(compatible, strict=False)
+    # Handle vocabulary expansion (e.g. delta.pt 264 -> current 266 with scene tokens):
+    # copy the shared prefix, leaving the newly added token rows at their random init.
+    with torch.no_grad():
+        old_vocab = weights["input.weight"].shape[0]
+        if old_vocab < model.input.weight.shape[0]:
+            model.input.weight[:old_vocab].copy_(weights["input.weight"])
+            model.output.weight[:old_vocab].copy_(weights["output.weight"])
+            model.output.bias[:old_vocab].copy_(weights["output.bias"])
     model.representation = state.get("representation", "legacy")
+    model.scene_conditioned = state.get("scene_conditioned", False)
     return model.eval()

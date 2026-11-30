@@ -18,7 +18,7 @@ from iec104_native.sandi2.fields import entries
 from iec104_native.sandi_peft.generate import IDLE, advance, interactions
 from iec104_native.sandi_peft.wire import summary as wire_summary
 from .context import EventContext
-from .events import CONTEXT, START, STATION, encode, read, select_record, usable
+from .events import CONTEXT, SCENE_NORMAL, START, STATION, encode, read, select_record, usable
 from .model import MODEL_PATH, OUT, load
 from .station import StationPoints
 
@@ -48,14 +48,19 @@ def readable(event):
 
 
 class Generator:
-    def __init__(self, model, temperature=0.75, constraints=None, prefix=()):
+    def __init__(self, model, temperature=0.75, constraints=None, prefix=(), data=None, gap_cap=None,
+                 single_object=False, scene=0, server_only=False):
         self.model = model
         self.temperature = temperature
         self.constraints = constraints or ("raw" if model.representation == "legacy" else "transactions")
         if self.constraints == "timed" and model.representation == "legacy":
             raise ValueError("The timing mode requires transaction-context weights")
         self.prefix = prefix
-        layouts, groups, _ = read()
+        self.gap_cap = gap_cap
+        self.single_object = single_object
+        self.scene = scene
+        self.server_only = server_only
+        layouts, groups, _ = read() if data is None else data
         self.fields = {"endpoints": [endpoint for _, endpoint, _ in groups[0]]}
         self.known = {}
         self.known_points = {}
@@ -113,7 +118,8 @@ class Generator:
                     while history and history_size > CONTEXT * 3 // 4:
                         history_size -= len(history.popleft())
                 cache, position = None, 0
-                pending = [STATION + station, *(t for record in history for t in record), *prefix]
+                scene_tokens = [SCENE_NORMAL + self.scene] if getattr(self.model, "scene_conditioned", False) else []
+                pending = [*scene_tokens, STATION + station, *(t for record in history for t in record), *prefix]
             else:
                 pending.extend(prefix)
             record = prefix.copy()
@@ -122,7 +128,9 @@ class Generator:
                 deadline = self.deadlines[station]
                 elapsed = context.transactions.time_us - context.transactions.gi[2]
                 timing = (max(0, deadline - elapsed), (5 - transaction[1]) * max(1, deadline // 8))
-            grammar = select_record(context, catalog, transaction, length - i - 1, timing)
+            grammar = select_record(context, catalog, transaction, length - i - 1, timing,
+                                    self.gap_cap if self.gap_cap is not None else 2_000_000,
+                                    self.single_object, self.server_only)
             domain = next(grammar)
             while True:
                 if len(domain) == 1:

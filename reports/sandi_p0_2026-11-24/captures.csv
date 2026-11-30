@@ -1,0 +1,10 @@
+source,path,sha256,duration_s,frames,iec_frames,apdu,asdu,to_service,from_service,unknown_direction,frame_gap_ms,iec_frame_gap_ms,tcp_streams,iec_streams,asdu_outside_normal_types
+site_normal,datasets/sandi-2024/raw-iec104.tgz::raw/iec104/attack-free-data/capture104-attackfree.pcap,9c7c72baac679fa903fc80eb9832cfdfd7333ef01433ad46b2e0b72a48a7de2b,507.988633,547585,547204,587224,366580,225314,361910,0,0.906,0.906,248,248,0
+lab_flood,datasets/sandi-2024/raw-iec104.tgz::raw/iec104/attack-data/capture104-floodattack.pcap,578d64b48ec0e02e95f40647a6df7af5847b91142f0f887db13807a75cd88fd3,1074.041328,10930,6196,6198,5417,723,5475,0,42.497,70.815,40,20,1059
+peft_927,iec104_native/output/sandi_peft/transaction/peft-500.pcap,25a4b0b23077a22b4ca0e713bfc333407a923a453ac9c4391ae872bf6b3f37de,1.868242,500,494,515,293,227,288,0,2.666,2.666,1,1,0
+delta_927,iec104_native/output/sandi_fields/v2/delta-927-500.pcap,43250d5342efff2b95699d9f7ed5d4a114ca505769f7c44a83115cf57eb71bd9,4.255494,500,494,520,293,226,294,0,1.846,1.848,1,1,0
+peft_928,iec104_native/output/sandi_peft/transaction/peft-6-928.pcap,2684d63f2baef73fd7642b465ea64531c2c1d8edc04d65defdb068914d214c5e,1.801288,500,494,495,271,224,271,0,2.666,2.666,1,1,0
+delta_928,iec104_native/output/sandi_fields/v2/delta-928-500.pcap,51f6b5c6afc563f15c7dfc35abbfb5b8ef6fb5263742c77ec4d2715715b827dc,2.278198,500,494,528,285,228,300,0,2.0,2.671,1,1,0
+peft_929,iec104_native/output/sandi_peft/transaction/peft-6-929.pcap,6ea28ed174a916931f3e39acd37e07f8f9b3d740a6350522deba3949eba6cc3b,1.483023,500,494,547,348,206,341,0,2.0,2.666,1,1,0
+delta_929,iec104_native/output/sandi_fields/v2/delta-929-500.pcap,802575326631216ddd68e70d167526c8b9c2b100e183084415c20c4d173b65ca,4.995052,500,494,512,280,228,284,0,2.716,2.717,1,1,0
+legacy_flood,output/iec104_integration/model_flood/flow.pcap,b33f63aad24da501dbf24c66d07744801663698fcfc662f84ec8374f421bc9e7,1.1988,94,44,44,40,2,42,0,1.0,27.7,1,1,0

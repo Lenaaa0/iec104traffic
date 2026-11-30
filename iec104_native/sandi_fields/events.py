@@ -11,7 +11,9 @@ TYPES = tuple(sorted(FORM))
 BYTE = tuple(range(256))
 START = 256
 STATION = 257
-VOCAB = STATION + 7
+SCENE_NORMAL = 264
+SCENE_FLOOD = 265
+VOCAB = SCENE_FLOOD + 1
 FLOAT_SCALE = 1000
 CONTEXT = 512
 MAX_GAP = (1 << 24) - 1
@@ -70,13 +72,17 @@ def field_choices(values, width):
     return value
 
 
-def select_record(context=None, station=None, guard_state=None, remaining=0, gi_time=None):
+def select_record(context=None, station=None, guard_state=None, remaining=0, gi_time=None, gap_cap=2_000_000,
+                  single_object=False, server_only=False):
     """Yield per-field syntactic domains and assemble the sampled fields."""
-    gap_limit = min(2_000_000, gi_time[0]) if gi_time else 2_000_000
+    gap_limit = min(gap_cap, gi_time[0]) if gi_time else gap_cap
     gap = yield from field_number(3, gap_limit)
     force_gi = bool(gi_time and gap + gi_time[1] >= gap_limit)
-    directions = (0, 1) if station is None else tuple(
-        d for d in (0, 1) if station.candidates(bool(d), guard_state, remaining, force_gi))
+    if server_only:
+        directions = (1,)
+    else:
+        directions = (0, 1) if station is None else tuple(
+            d for d in (0, 1) if station.candidates(bool(d), guard_state, remaining, force_gi))
     server = bool((yield directions))
     count = yield tuple(range(1, 9))
     frames, values, lags = [], [], []
@@ -88,6 +94,8 @@ def select_record(context=None, station=None, guard_state=None, remaining=0, gi_
             tids = tuple(sorted({h[0] for h in headers}))
         else:
             tids = (0, *TYPES) if server else (0, 100, 103)
+        if server_only:
+            tids = tuple(t for t in tids if t != 0)
         tid = yield tids
         if tid == 0:
             frames.append(("S",))
@@ -122,7 +130,10 @@ def select_record(context=None, station=None, guard_state=None, remaining=0, gi_
         limit = (243 - 3) // element if sq else 243 // (3 + element)
         if consecutive and sq:
             limit = min(limit, max(consecutive.values()))
-        n = yield ((1,) if tid in (100, 103) else tuple(range(1, min(127, limit) + 1)))
+        if single_object and tid not in (100, 103):
+            n = yield (1,)
+        else:
+            n = yield ((1,) if tid in (100, 103) else tuple(range(1, min(127, limit) + 1)))
         objects = []
         for index in range(n):
             if tid in (100, 103):
@@ -157,19 +168,20 @@ def select_record(context=None, station=None, guard_state=None, remaining=0, gi_
     return (server, tuple(frames)), gap, values, lags
 
 
-def runs(layouts, group, representation="legacy"):
+def runs(layouts, group, representation="legacy", scene=0):
     types = set()
     result = []
+    scene_token = SCENE_NORMAL + (scene & 1)
     for _, endpoint, rows in group:
         context = EventContext(representation)
-        tokens = array("H", [STATION + endpoint[-1]])
-        boundaries = [1]
+        tokens = array("H", [scene_token, STATION + endpoint[-1]])
+        boundaries = [2]
         for row in rows:
             if row is None or not usable(layouts[row[0]]):
                 if len(boundaries) > 1:
                     result.append((tokens, boundaries))
-                tokens = array("H", [STATION + endpoint[-1]])
-                boundaries = [1]
+                tokens = array("H", [scene_token, STATION + endpoint[-1]])
+                boundaries = [2]
                 context = EventContext(representation)
                 continue
             code, gap, values, clocks = row

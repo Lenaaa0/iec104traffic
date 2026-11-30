@@ -1,0 +1,37 @@
+{
+  "checkpoint": "iec104_native/output/sandi_peft/adapter.pt",
+  "sha256": "7ec82b5afcf1e9289861bb1fbddc00955a78fb63dcadeb9ea7c29e03b47f225c",
+  "training_types": [
+    1,
+    9,
+    13,
+    30,
+    34,
+    36,
+    100,
+    103
+  ],
+  "normal_prepared_I_events": {
+    "heldout_streams": 21,
+    "parsed": 11104,
+    "in_global_vocab": 10773,
+    "in_station_vocab": 10772
+  },
+  "flood_tshark_ASDU_frames": {
+    "full_capture": {
+      "asdu_streams": 20,
+      "frames": 5415,
+      "parsed": 4356,
+      "in_global_vocab": 0,
+      "outside_type_vocab": 1059,
+      "matched_after_removing_site_addresses": 0
+    },
+    "heldout": {
+      "asdu_streams": 2,
+      "frames": 1301,
+      "parsed": 1301,
+      "in_global_vocab": 0,
+      "matched_after_removing_site_addresses": 0
+    }
+  }
+}
