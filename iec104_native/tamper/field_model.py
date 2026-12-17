@@ -1,0 +1,210 @@
+"""ChatGLM2 field model for conditional tamper edit generation (v1).
+
+This is a new adapter; it never writes or loads the existing scene.pt as a
+destination.  Initialising from scene.pt is optional and copies weights into a
+new checkpoint only.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+from pathlib import Path
+
+import torch
+from torch import nn
+from peft import LoraConfig, inject_adapter_in_model
+
+from iec104_generation.trafficllm_backend import ChatGLM2Backend
+from iec104_native.field_runtime import finalize
+from .schema import VOCAB, OUT_END, EDIT
+
+ROOT = Path(__file__).resolve().parents[2]
+MODEL_PATH = ROOT / "models/chatglm2/chatglm2-6b"
+
+
+class TamperFieldModel(nn.Module):
+    """Field-token ChatGLM2 with a new condition/edit vocabulary."""
+
+    def __init__(self, model_path=MODEL_PATH, lora_layers: int = 12):
+        super().__init__()
+        backend = ChatGLM2Backend(str(model_path), pre_seq_len=None, dtype="bfloat16", device="cuda")
+        backend._load()
+        self.backbone = backend._model.transformer.requires_grad_(False)
+        layers = self.backbone.num_layers
+        targets = [f"encoder.layers.{i}.self_attention.query_key_value"
+                   for i in range(layers - lora_layers, layers)]
+        inject_adapter_in_model(LoraConfig(r=8, lora_alpha=16, target_modules=targets), self.backbone)
+        hidden = self.backbone.config.hidden_size
+        self.input = nn.Embedding(VOCAB, hidden)
+        self.output = nn.Linear(hidden, VOCAB)
+        self.token_schema = "tamper_v1"
+        finalize(self)
+
+    def forward(self, tokens, cache=None, position=None, use_cache=False, last=False):
+        embeds = self.input(tokens).transpose(0, 1).contiguous().bfloat16()
+        out = self.backbone(input_ids=tokens, inputs_embeds=embeds, past_key_values=cache,
+                            position_ids=position, use_cache=use_cache, return_dict=True)
+        hidden = out.last_hidden_state[-1:] if last else out.last_hidden_state
+        return self.output(hidden.transpose(0, 1).float()), out.past_key_values
+
+    def weights(self):
+        return {name: p.detach().cpu() for name, p in self.named_parameters() if p.requires_grad}
+
+
+def _compatible_load(model: TamperFieldModel, weights: dict) -> int:
+    """Copy old prefix rows / LoRA params into a larger model.  Returns old vocab."""
+    own = model.state_dict()
+    compatible = {name: value for name, value in weights.items()
+                  if name in own and own[name].shape == value.shape}
+    model.load_state_dict(compatible, strict=False)
+    old_vocab = int(weights["input.weight"].shape[0])
+    with torch.no_grad():
+        # New rows start near the old embedding distribution; training moves
+        # them.  This is only a warm start for the new condition marker tokens.
+        if old_vocab < model.input.weight.shape[0]:
+            mean_in = model.input.weight[:old_vocab].mean(dim=0, keepdim=True)
+            mean_out = model.output.weight[:old_vocab].mean(dim=0, keepdim=True)
+            model.input.weight[old_vocab:].copy_(mean_in.expand_as(model.input.weight[old_vocab:]))
+            model.output.weight[old_vocab:].copy_(mean_out.expand_as(model.output.weight[old_vocab:]))
+            if model.output.bias is not None:
+                model.output.bias[old_vocab:].copy_(
+                    model.output.bias[:old_vocab].mean().expand_as(model.output.bias[old_vocab:]))
+    return old_vocab
+
+
+def load_scene_init(model: TamperFieldModel, path) -> dict:
+    raw = Path(path).read_bytes()
+    state = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
+    if "weights" not in state:
+        raise ValueError("scene init checkpoint has no weights")
+    old_vocab = _compatible_load(model, state["weights"])
+    return {"path": str(Path(path).resolve()), "sha256": hashlib.sha256(raw).hexdigest(),
+            "old_vocab": old_vocab}
+
+
+
+def load_tamper_weights(model: TamperFieldModel, path) -> dict:
+    """Copy a previously trained tamper checkpoint into a fresh adapter."""
+    raw = Path(path).read_bytes()
+    state = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
+    if state.get("token_schema") not in (None, "tamper_v1"):
+        raise ValueError("checkpoint token schema is not tamper_v1")
+    weights = state["weights"]
+    if weights["input.weight"].shape[0] != model.input.weight.shape[0]:
+        raise ValueError("resume checkpoint vocabulary mismatch")
+    own = model.state_dict()
+    missing = set(weights) - set(own)
+    if missing:
+        raise ValueError(f"checkpoint contains unknown tensors: {sorted(missing)[:4]}")
+    model.load_state_dict({name: value for name, value in weights.items()
+                           if name in own}, strict=False)
+    return {"path": str(Path(path).resolve()), "sha256": hashlib.sha256(raw).hexdigest(),
+            "step": state.get("step"), "validation": state.get("validation")}
+
+
+def load_model(path, model_path=MODEL_PATH) -> tuple[TamperFieldModel, dict]:
+    model = TamperFieldModel(model_path=model_path)
+    raw = Path(path).read_bytes()
+    state = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
+    if state.get("token_schema") not in (None, "tamper_v1"):
+        raise ValueError("checkpoint token schema is not tamper_v1")
+    weights = state["weights"]
+    if weights["input.weight"].shape[0] != VOCAB:
+        raise ValueError("checkpoint vocabulary mismatch")
+    missing = set(weights) - set(model.state_dict())
+    if missing:
+        raise ValueError(f"checkpoint contains unknown tensors: {sorted(missing)[:4]}")
+    model.load_state_dict({name: value for name, value in weights.items()
+                           if name in model.state_dict()}, strict=False)
+    model.eval()
+    checkpoint = {
+        "path": str(Path(path).resolve()), "sha256": hashlib.sha256(raw).hexdigest(),
+        "step": state.get("step"), "validation": state.get("validation"),
+        "seed": state.get("seed"), "init": state.get("init"),
+        "token_schema": state.get("token_schema", "tamper_v1"),
+    }
+    return model, checkpoint
+
+
+@torch.inference_mode()
+def generate_raw(model: TamperFieldModel, prompt: list[int], max_new_tokens: int = 160) -> list[int]:
+    """Greedy generation with no content constraints.
+
+    The program does not inspect the expected label while generating.  OUT_END
+    is the only stop token.  A sequence that fails to emit OUT_END is invalid
+    and is counted as a failure by the evaluator.
+    """
+    if not prompt:
+        raise ValueError("empty prompt")
+    tokens = torch.tensor([prompt], dtype=torch.long, device="cuda")
+    positions = torch.arange(len(prompt), dtype=torch.long, device="cuda").unsqueeze(0)
+    logits, cache = model(tokens, None, positions, use_cache=True, last=True)
+    position = len(prompt)
+    generated = []
+    for _ in range(max_new_tokens):
+        token = int(logits[0, -1].argmax().item())
+        generated.append(token)
+        if token == OUT_END:
+            break
+        if position >= 512:
+            break
+        token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+        position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+        logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+        position += 1
+    return generated
+
+
+@torch.inference_mode()
+def generate_format_constrained(model: TamperFieldModel, prompt: list[int], value_width: int,
+                                max_new_tokens: int = 160) -> list[int]:
+    """Greedy generation constrained only to the edit grammar.
+
+    Grammar: (EDIT index sign magnitude(value_width) | OUT_END)*.  No content
+    is constrained: any index/value byte and any number of edit groups is
+    permitted.  This keeps the semantic decisions with the model.
+    """
+    if not prompt:
+        raise ValueError("empty prompt")
+    tokens = torch.tensor([prompt], dtype=torch.long, device="cuda")
+    positions = torch.arange(len(prompt), dtype=torch.long, device="cuda").unsqueeze(0)
+    logits, cache = model(tokens, None, positions, use_cache=True, last=True)
+    position = len(prompt)
+    generated: list[int] = []
+    state = "group"
+    magnitude_left = 0
+    for _ in range(max_new_tokens):
+        score = logits[0, -1]
+        if state == "group":
+            allowed = torch.tensor([EDIT, OUT_END], device="cuda", dtype=torch.long)
+        elif state == "index":
+            allowed = torch.arange(256, device="cuda", dtype=torch.long)
+        elif state == "sign":
+            allowed = torch.tensor([0, 1], device="cuda", dtype=torch.long)
+        else:
+            allowed = torch.arange(256, device="cuda", dtype=torch.long)
+        mask = torch.full_like(score, float("-inf"))
+        mask[allowed] = score[allowed]
+        token = int(mask.argmax().item())
+        generated.append(token)
+        if token == OUT_END:
+            break
+        # Advance the syntax state to describe the next expected token.
+        if state == "group":
+            state = "index"
+        elif state == "index":
+            state = "sign"
+        elif state == "sign":
+            state = "magnitude"
+            magnitude_left = value_width
+        else:
+            magnitude_left -= 1
+            if magnitude_left == 0:
+                state = "group"
+        if position >= 512:
+            break
+        token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+        position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+        logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+        position += 1
+    return generated
