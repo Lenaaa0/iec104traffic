@@ -8,17 +8,22 @@ Generated on the training machine by `iec104_native.tamper.build_trajectory_data
 
 ```
 datasets/tamper_iec104_v1/
-  trajectory/
-    train.jsonl, validation.jsonl, test.jsonl       # human-readable semantic examples
-    tokenized/train.jsonl, ...                      # input_ids / labels for the field model
+  trajectory/                         # v1 24-sample target-channel chunks
+    train.jsonl, validation.jsonl, test.jsonl
+    tokenized/train.jsonl, ...        # edit-list labels
     manifest.json
-  conditions/
-    train.jsonl, validation.jsonl, test.jsonl       # unique tamper conditions
-  instruction/
-    train.jsonl, validation.jsonl, test.jsonl       # in-distribution phrasing
-    test_phrases.jsonl                              # held-out phrasing
-    holdout_normal_flood.jsonl
+  trajectory_range/                   # same semantic rows, range+values labels
+    train.jsonl, validation.jsonl, test.jsonl
+    tokenized/train.jsonl, ...
     manifest.json
+  trajectory_range_scale/             # 16000 extra group-0 pairs + official 6000
+    train.jsonl, tokenized/train.jsonl
+  conditions/                         # unique conditions used by the instruction corpus
+  instruction/                        # unified instruction examples
+    train.jsonl, validation.jsonl, test.jsonl, test_phrases.jsonl
+    holdout_normal_flood.jsonl, manifest.json
+  text_field/                         # text prompt, 24-sample chunks (not used for final run)
+  text_field_12/                      # text prompt, 12-sample chunks (text field attempt)
 ```
 
 ## Target-channel trajectory schema
@@ -56,6 +61,18 @@ also keeps the existing normal/flood schema and null responses.
 | test_phrases | same test conditions | - | - | - | 600 tamper with held-out wrappers |
 
 Field model max token length in the current build: 409 (context configured at 512).
+
+## Additional training variants
+
+- `trajectory_range`: output is `OUT_END | EDIT start end value(start..end) OUT_END`; the
+  selected samples must be contiguous.  Used by field checkpoints v3/v4/v5.
+- `trajectory_range_scale`: extra 16000 pairs from normal group 0 with 50% positives and
+  four TypeIDs; validation/test remain the official group 1/2 split.
+- `text_field_12`: each original 24-sample chunk is split into two 12-sample chunks.  Input
+  is text (`condition JSON + sample lines`), output is a JSON list `[[idx,new_value],...]`.
+  This was a partial attempt (600/2315 steps) and is **not** the selected field model.
+- The instruction model training corpus was not extended with the scale/text variants.
+  The condition parser is evaluated on held-out group-2 conditions and held-out phrasings.
 
 ## Ground-truth caveats
 

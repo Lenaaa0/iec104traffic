@@ -80,3 +80,25 @@ def test_example_token_layout():
     assert labels[:len(prompt) - 1] == [-100] * (len(prompt) - 1)
     assert parse_edit_tokens(full[len(prompt):], condition) == [
         {"idx": 0, "new_value": 95}, {"idx": 1, "new_value": 95}]
+
+
+def test_range_target_roundtrip_and_non_contiguous_rejection():
+    from iec104_native.tamper.schema import ConditionError, TrajectoryExample, parse_range_edit_tokens
+    condition = validate_condition({"type": "tamper", "op": "add", "ca": 1, "type_id": 36,
+                                    "ioa": 10, "start_ms": 100, "end_ms": 200, "value": 2.5})
+    samples = ({"idx": 0, "t_ms": 50, "value": 1.0}, {"idx": 1, "t_ms": 100, "value": 2.0},
+               {"idx": 2, "t_ms": 199, "value": 3.0})
+    edits = ({"idx": 1, "new_value": 4.5}, {"idx": 2, "new_value": 5.5})
+    example = TrajectoryExample(condition, samples, edits)
+    target = example.range_target()
+    assert target[0] == EDIT and target[1] == 1 and target[2] == 2 and target[-1] == OUT_END
+    assert parse_range_edit_tokens(target, condition) == list(edits)
+    inputs, labels = example.range_training_tensors()
+    assert inputs + [target[-1]] == example.prompt() + target
+    assert labels[:len(example.prompt()) - 1] == [-100] * (len(example.prompt()) - 1)
+    broken = TrajectoryExample(condition, samples,
+                               ({"idx": 0, "new_value": 4.5}, {"idx": 2, "new_value": 5.5}))
+    with pytest.raises(ConditionError):
+        broken.range_target()
+    with pytest.raises(ConditionError):
+        parse_range_edit_tokens([EDIT, 1, 2, 0, 0, 0, 0, OUT_END], condition)

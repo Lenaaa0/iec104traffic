@@ -268,6 +268,34 @@ class TrajectoryExample:
         return inputs, labels
 
 
+    def range_target(self) -> list[int]:
+        """Target in the compact range-plus-values format (v3).
+
+        Positive: [EDIT, first_idx, last_idx, values for each idx, OUT_END].
+        Negative: [OUT_END].
+        The selected indices must be a contiguous, increasing span of samples.
+        """
+        indices = [int(item["idx"]) for item in self.edits]
+        if not indices:
+            return [OUT_END]
+        if indices != list(range(indices[0], indices[0] + len(indices))):
+            raise ConditionError("range output requires contiguous selected indices")
+        tokens = [EDIT, indices[0], indices[-1]]
+        for item in self.edits:
+            tokens.extend(value_tokens(item["new_value"], self.condition.type_id))
+        tokens.append(OUT_END)
+        return tokens
+
+    def range_training_tensors(self) -> tuple[list[int], list[int]]:
+        prompt = self.prompt()
+        full = prompt + self.range_target()
+        inputs = full[:-1]
+        labels = [-100] * len(inputs)
+        for position in range(len(prompt) - 1, len(inputs)):
+            labels[position] = full[position + 1]
+        return inputs, labels
+
+
 def parse_edit_tokens(tokens: Sequence[int], condition: TamperCondition) -> list[dict]:
     """Decode tokens generated after OUT_BEGIN.
 
@@ -300,6 +328,35 @@ def parse_edit_tokens(tokens: Sequence[int], condition: TamperCondition) -> list
         edits.append({"idx": int(index), "new_value": value})
         i += 2 + width
     raise ConditionError("edit sequence is not terminated by OUT_END")
+
+
+def parse_range_edit_tokens(tokens: Sequence[int], condition: TamperCondition) -> list[dict]:
+    """Decode one contiguous range plus per-sample new values.
+
+    Strict grammar: either [OUT_END] or [EDIT, start, end, value... , OUT_END]
+    with exactly (end-start+1) complete values.  No repair is applied.
+    """
+    if len(tokens) == 1 and tokens[0] == OUT_END:
+        return []
+    if not tokens or tokens[0] != EDIT or len(tokens) < 5:
+        raise ConditionError("expected range EDIT group or OUT_END")
+    start, end = tokens[1], tokens[2]
+    if not (0 <= start <= 255 and 0 <= end <= 255 and end >= start):
+        raise ConditionError("invalid range bounds")
+    width = value_width(condition.type_id) + 1
+    count = end - start + 1
+    expected_length = 3 + count * width + 1
+    if len(tokens) != expected_length:
+        raise ConditionError("range value count does not match bounds")
+    if tokens[-1] != OUT_END:
+        raise ConditionError("range sequence must end with OUT_END")
+    position = 3
+    edits = []
+    for index in range(start, end + 1):
+        value = decode_value(tokens[position:position + width], condition.type_id)
+        position += width
+        edits.append({"idx": index, "new_value": value})
+    return edits
 
 
 def normalize_value(value: float, type_id: int) -> float | int:

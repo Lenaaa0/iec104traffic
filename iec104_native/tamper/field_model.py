@@ -62,13 +62,19 @@ def _compatible_load(model: TamperFieldModel, weights: dict) -> int:
         # New rows start near the old embedding distribution; training moves
         # them.  This is only a warm start for the new condition marker tokens.
         if old_vocab < model.input.weight.shape[0]:
-            mean_in = model.input.weight[:old_vocab].mean(dim=0, keepdim=True)
-            mean_out = model.output.weight[:old_vocab].mean(dim=0, keepdim=True)
+            # The old rows must be copied explicitly because the full tensor's
+            # shape differs from the new vocabulary.
+            model.input.weight[:old_vocab].copy_(weights["input.weight"][:old_vocab])
+            model.output.weight[:old_vocab].copy_(weights["output.weight"][:old_vocab])
+            if model.output.bias is not None:
+                model.output.bias[:old_vocab].copy_(weights["output.bias"][:old_vocab])
+            mean_in = weights["input.weight"][:old_vocab].mean(dim=0, keepdim=True)
+            mean_out = weights["output.weight"][:old_vocab].mean(dim=0, keepdim=True)
             model.input.weight[old_vocab:].copy_(mean_in.expand_as(model.input.weight[old_vocab:]))
             model.output.weight[old_vocab:].copy_(mean_out.expand_as(model.output.weight[old_vocab:]))
             if model.output.bias is not None:
                 model.output.bias[old_vocab:].copy_(
-                    model.output.bias[:old_vocab].mean().expand_as(model.output.bias[old_vocab:]))
+                    weights["output.bias"][:old_vocab].mean().expand_as(model.output.bias[old_vocab:]))
     return old_vocab
 
 
@@ -102,10 +108,22 @@ def load_tamper_weights(model: TamperFieldModel, path) -> dict:
             "step": state.get("step"), "validation": state.get("validation")}
 
 
+def _lora_layer_count(weights: dict) -> int:
+    layers = set()
+    for name in weights:
+        parts = name.split(".")
+        if "encoder" in parts and "layers" in parts:
+            index = parts[parts.index("layers") + 1]
+            if index.isdigit():
+                layers.add(int(index))
+    return len(layers) or 12
+
+
 def load_model(path, model_path=MODEL_PATH) -> tuple[TamperFieldModel, dict]:
-    model = TamperFieldModel(model_path=model_path)
     raw = Path(path).read_bytes()
     state = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
+    lora_layers = int(state.get("lora_layers", _lora_layer_count(state["weights"])))
+    model = TamperFieldModel(model_path=model_path, lora_layers=lora_layers)
     if state.get("token_schema") not in (None, "tamper_v1"):
         raise ValueError("checkpoint token schema is not tamper_v1")
     weights = state["weights"]
@@ -122,6 +140,9 @@ def load_model(path, model_path=MODEL_PATH) -> tuple[TamperFieldModel, dict]:
         "step": state.get("step"), "validation": state.get("validation"),
         "seed": state.get("seed"), "init": state.get("init"),
         "token_schema": state.get("token_schema", "tamper_v1"),
+        "output_format": state.get("output_format", "edit_list"),
+        "prompt_order": state.get("prompt_order", "condition_first"),
+        "lora_layers": lora_layers,
     }
     return model, checkpoint
 
@@ -201,6 +222,75 @@ def generate_format_constrained(model: TamperFieldModel, prompt: list[int], valu
             magnitude_left -= 1
             if magnitude_left == 0:
                 state = "group"
+        if position >= 512:
+            break
+        token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+        position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+        logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+        position += 1
+    return generated
+
+
+@torch.inference_mode()
+def generate_range_format_constrained(model: TamperFieldModel, prompt: list[int], value_width: int,
+                                      sample_count: int, max_new_tokens: int = 160) -> list[int]:
+    """Greedy decode constrained only to the one-range edit grammar.
+
+    Grammar: OUT_END | EDIT start end value(start..end) OUT_END.  Start/end are
+    restricted to the presented sample indices; no condition window, target
+    value or expected answer is used.  This prevents malformed/over-long edit
+    groups but leaves start, end and every value to the model.
+    """
+    if not prompt:
+        raise ValueError("empty prompt")
+    if sample_count < 1:
+        raise ValueError("sample_count must be positive")
+    tokens = torch.tensor([prompt], dtype=torch.long, device="cuda")
+    positions = torch.arange(len(prompt), dtype=torch.long, device="cuda").unsqueeze(0)
+    logits, cache = model(tokens, None, positions, use_cache=True, last=True)
+    position = len(prompt)
+    generated: list[int] = []
+    state = "start"
+    start = end = 0
+    remaining = 0
+    mag_left = 0
+    for _ in range(max_new_tokens):
+        score = logits[0, -1]
+        if state == "start":
+            allowed = torch.tensor([EDIT, OUT_END], device="cuda")
+        elif state == "start_index":
+            allowed = torch.arange(sample_count, device="cuda")
+        elif state == "end_index":
+            allowed = torch.arange(start, sample_count, device="cuda")
+        elif state == "sign":
+            allowed = torch.tensor([0, 1], device="cuda")
+        elif state == "magnitude":
+            allowed = torch.arange(256, device="cuda")
+        else:  # expect_end
+            allowed = torch.tensor([OUT_END], device="cuda")
+        mask = torch.full_like(score, float("-inf"))
+        mask[allowed] = score[allowed]
+        token = int(mask.argmax().item())
+        generated.append(token)
+        if token == OUT_END:
+            break
+        if state == "start":  # EDIT
+            state = "start_index"
+        elif state == "start_index":
+            start = token
+            state = "end_index"
+        elif state == "end_index":
+            end = token
+            remaining = end - start + 1
+            state = "sign"
+        elif state == "sign":
+            state = "magnitude"
+            mag_left = value_width
+        elif state == "magnitude":
+            mag_left -= 1
+            if mag_left == 0:
+                remaining -= 1
+                state = "sign" if remaining > 0 else "expect_end"
         if position >= 512:
             break
         token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")

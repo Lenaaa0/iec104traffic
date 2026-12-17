@@ -103,6 +103,8 @@ def main():
     parser.add_argument("--seed", type=int, default=20261217)
     parser.add_argument("--max-train", type=int, default=0)
     parser.add_argument("--max-val", type=int, default=0)
+    parser.add_argument("--output-format", choices=("edit_list", "range"), default="edit_list")
+    parser.add_argument("--lora-layers", type=int, default=12)
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -113,7 +115,7 @@ def main():
     if not train_rows or not val_rows:
         raise RuntimeError("empty training or validation split")
 
-    model = TamperFieldModel(model_path=args.model_path)
+    model = TamperFieldModel(model_path=args.model_path, lora_layers=args.lora_layers)
     init_meta = None
     if args.resume:
         resume_meta = load_tamper_weights(model, args.resume)
@@ -134,7 +136,8 @@ def main():
     metadata = {
         "token_schema": "tamper_v1", "seed": args.seed, "batch": args.batch, "lr": args.lr,
         "steps": args.steps, "init": init_meta, "train_examples": len(train_rows),
-        "validation_examples": len(val_rows),
+        "validation_examples": len(val_rows), "output_format": args.output_format,
+        "lora_layers": args.lora_layers,
         "train_sha256": hashlib.sha256((args.data_dir / "train.jsonl").read_bytes()).hexdigest(),
     }
     print({"train": len(train_rows), "validation": len(val_rows), "init": init_meta,
@@ -169,6 +172,7 @@ def main():
                 "weights": model.weights(), "step": step, "validation": valid_loss,
                 "validation_token_accuracy": valid_acc, "metadata": metadata,
                 "token_schema": "tamper_v1", "seed": args.seed, "init": init_meta,
+                "output_format": args.output_format, "lora_layers": args.lora_layers,
             }
             temp = args.out.with_suffix(args.out.suffix + ".pending")
             torch.save(candidate, temp)

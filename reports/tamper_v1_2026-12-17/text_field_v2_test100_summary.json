@@ -1,0 +1,93 @@
+{
+  "adapter": "iec104_native/output/tamper_v1/text_field_v2",
+  "cases": "/root/autodl-tmp/users/zln/workspace/trafficLLM/datasets/tamper_iec104_v1/text_field_12/test.jsonl",
+  "n": 100,
+  "overall": {
+    "n": 100,
+    "format_valid": 0.99,
+    "index_exact": 0.28,
+    "exact": 0.27,
+    "precision": 0.32666666666666666,
+    "recall": 0.32333333333333336,
+    "value_exact_on_matched": 0.38
+  },
+  "by_type": {
+    "13": {
+      "n": 21,
+      "format_valid": 1.0,
+      "index_exact": 0.19047619047619047,
+      "exact": 0.14285714285714285,
+      "precision": 0.22222222222222224,
+      "recall": 0.23809523809523808,
+      "value_exact_on_matched": 0.2857142857142857
+    },
+    "34": {
+      "n": 14,
+      "format_valid": 1.0,
+      "index_exact": 0.0,
+      "exact": 0.0,
+      "precision": 0.07142857142857142,
+      "recall": 0.03571428571428571,
+      "value_exact_on_matched": 0.2857142857142857
+    },
+    "36": {
+      "n": 46,
+      "format_valid": 1.0,
+      "index_exact": 0.45652173913043476,
+      "exact": 0.45652173913043476,
+      "precision": 0.4673913043478261,
+      "recall": 0.4782608695652174,
+      "value_exact_on_matched": 0.5
+    },
+    "9": {
+      "n": 19,
+      "format_valid": 0.9473684210526315,
+      "index_exact": 0.15789473684210525,
+      "exact": 0.15789473684210525,
+      "precision": 0.2894736842105263,
+      "recall": 0.25438596491228066,
+      "value_exact_on_matched": 0.2631578947368421
+    }
+  },
+  "by_op": {
+    "add": {
+      "n": 56,
+      "format_valid": 0.9821428571428571,
+      "index_exact": 0.25,
+      "exact": 0.23214285714285715,
+      "precision": 0.2886904761904762,
+      "recall": 0.29464285714285715,
+      "value_exact_on_matched": 0.35714285714285715
+    },
+    "set": {
+      "n": 44,
+      "format_valid": 1.0,
+      "index_exact": 0.3181818181818182,
+      "exact": 0.3181818181818182,
+      "precision": 0.375,
+      "recall": 0.35984848484848486,
+      "value_exact_on_matched": 0.4090909090909091
+    }
+  },
+  "by_class": {
+    "negative": {
+      "n": 36,
+      "format_valid": 0.9722222222222222,
+      "index_exact": 0.75,
+      "exact": 0.75,
+      "precision": 0.75,
+      "recall": 0.75,
+      "value_exact_on_matched": 0.9722222222222222
+    },
+    "positive": {
+      "n": 64,
+      "format_valid": 1.0,
+      "index_exact": 0.015625,
+      "exact": 0.0,
+      "precision": 0.08854166666666667,
+      "recall": 0.08333333333333333,
+      "value_exact_on_matched": 0.046875
+    }
+  },
+  "elapsed_s": 36.45867361873388
+}

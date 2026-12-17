@@ -1,0 +1,63 @@
+{
+  "adapter": "/root/autodl-tmp/users/zln/workspace/trafficLLM/iec104_native/output/tamper_v1/instruction_unified_v4",
+  "cases": "datasets/tamper_iec104_v1/instruction/test.jsonl",
+  "n": 10,
+  "overall": {
+    "n": 10,
+    "json_valid": 10,
+    "json_valid_rate": 1.0,
+    "exact": 9,
+    "exact_rate": 0.9,
+    "null_predicted_expected_null": 1,
+    "null_expected": 1,
+    "non_null_expected_exact": 8,
+    "non_null_expected": 9
+  },
+  "by_kind": {
+    "tamper": {
+      "n": 0,
+      "json_valid": 0,
+      "json_valid_rate": 0.0,
+      "exact": 0,
+      "exact_rate": 0.0,
+      "null_predicted_expected_null": 0,
+      "null_expected": 0,
+      "non_null_expected_exact": 0,
+      "non_null_expected": 0
+    },
+    "normal_flood": {
+      "n": 10,
+      "json_valid": 10,
+      "json_valid_rate": 1.0,
+      "exact": 9,
+      "exact_rate": 0.9,
+      "null_predicted_expected_null": 1,
+      "null_expected": 1,
+      "non_null_expected_exact": 8,
+      "non_null_expected": 9
+    }
+  },
+  "by_kind_breakdown": {
+    "normal_flood": {
+      "n": 10,
+      "json_valid": 10,
+      "json_valid_rate": 1.0,
+      "exact": 9,
+      "exact_rate": 0.9,
+      "null_predicted_expected_null": 1,
+      "null_expected": 1,
+      "non_null_expected_exact": 8,
+      "non_null_expected": 9
+    }
+  },
+  "tamper_field_accuracy": {
+    "op": 0.0,
+    "ca": 0.0,
+    "type_id": 0.0,
+    "ioa": 0.0,
+    "start_ms": 0.0,
+    "end_ms": 0.0,
+    "value": 0.0
+  },
+  "elapsed_s": 30.197780147194862
+}

@@ -19,11 +19,13 @@ import torch
 from scapy.all import IP, TCP, rdpcap
 
 from iec104_generation.flow_validator import verify_ip_checksum, verify_tcp_checksum
-from .field_model import MODEL_PATH, generate_format_constrained, generate_raw, load_model
+from .field_model import (MODEL_PATH, generate_format_constrained, generate_range_format_constrained,
+                          generate_raw, load_model)
 from .instruction_corpus import prompt as instruction_prompt
 from .field_model import ROOT
 from .pcap_channel import chunks, load_capture, target_samples, write_patched_capture
-from .schema import ConditionError, TrajectoryExample, parse_edit_tokens, validate_condition, value_width
+from .schema import (ConditionError, TrajectoryExample, parse_edit_tokens, parse_range_edit_tokens,
+                     validate_condition, value_width)
 
 ROOT = ROOT
 DEFAULT_INSTRUCTION = ROOT / "iec104_native/output/tamper_v1/instruction_unified_v4"
@@ -60,7 +62,8 @@ def _normalized(value, type_id):
     return normalize_value(float(value), type_id)
 
 
-def _model_condition_edits(model, condition, normal_occurrences, mode: str, max_new_tokens: int):
+def _model_condition_edits(model, condition, normal_occurrences, mode: str, max_new_tokens: int,
+                           output_format: str = "edit_list"):
     chunks_list = chunks(normal_occurrences, 24)
     all_edits = []
     chunk_reports = []
@@ -68,11 +71,18 @@ def _model_condition_edits(model, condition, normal_occurrences, mode: str, max_
         prompt = _chunk_prompt(condition, occurrence_chunk)
         if mode == "raw":
             generated = generate_raw(model, prompt, max_new_tokens)
+        elif output_format == "range":
+            generated = generate_range_format_constrained(
+                model, prompt, value_width(condition.type_id), len(occurrence_chunk),
+                max_new_tokens)
         else:
             generated = generate_format_constrained(model, prompt, value_width(condition.type_id),
                                                    max_new_tokens)
         try:
-            local = parse_edit_tokens(generated, condition)
+            if output_format == "range":
+                local = parse_range_edit_tokens(generated, condition)
+            else:
+                local = parse_edit_tokens(generated, condition)
             error = None
         except (ConditionError, ValueError) as exc:
             local = None
@@ -151,8 +161,9 @@ def main():
     flow, packets, first_i = load_capture(args.normal)
     occurrences = target_samples(flow, condition.ca, condition.type_id, condition.ioa)
     model, checkpoint = load_model(args.field_checkpoint, args.model_path)
-    edits, chunk_reports = _model_condition_edits(model, condition, occurrences, args.mode,
-                                                   args.max_new_tokens)
+    edits, chunk_reports = _model_condition_edits(
+        model, condition, occurrences, args.mode, args.max_new_tokens,
+        checkpoint.get("output_format", "edit_list"))
     # Validate indexes globally before touching the PCAP.
     if any(int(edit["idx"]) >= len(occurrences) for edit in edits):
         raise ValueError("model produced a global edit index outside the target channel")
@@ -174,6 +185,7 @@ def main():
         "target_occurrences": len(occurrences),
         "chunk_count": len(chunks(occurrences, 24)),
         "mode": args.mode,
+        "output_format": checkpoint.get("output_format", "edit_list"),
         "field_checkpoint": checkpoint,
         "edits": edits,
         "chunk_outputs": chunk_reports,

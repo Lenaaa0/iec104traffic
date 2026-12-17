@@ -10,8 +10,10 @@ from pathlib import Path
 
 import torch
 
-from .field_model import MODEL_PATH, load_model, generate_format_constrained, generate_raw
-from .schema import ConditionError, parse_edit_tokens, validate_condition, value_width
+from .field_model import (MODEL_PATH, generate_format_constrained, generate_range_format_constrained,
+                          generate_raw, load_model)
+from .schema import (ConditionError, parse_edit_tokens, parse_range_edit_tokens,
+                     validate_condition, value_width)
 
 ROOT = Path(__file__).resolve().parents[2]
 DATA = ROOT / "datasets/tamper_iec104_v1/trajectory"
@@ -129,13 +131,20 @@ def main():
         prompt = token_row["input_ids"][:token_row["prompt_len"]]
         if args.mode == "raw":
             generated = generate_raw(model, prompt, args.max_new_tokens)
+        elif checkpoint.get("output_format") == "range":
+            generated = generate_range_format_constrained(
+                model, prompt, value_width(condition.type_id), len(row["baseline"]),
+                args.max_new_tokens)
         else:
             generated = generate_format_constrained(model, prompt, value_width(condition.type_id),
                                                    args.max_new_tokens)
         expected = row["edits"]
         expected_map = {int(item["idx"]): item["new_value"] for item in expected}
         try:
-            prediction = parse_edit_tokens(generated, condition)
+            if checkpoint.get("output_format") == "range":
+                prediction = parse_range_edit_tokens(generated, condition)
+            else:
+                prediction = parse_edit_tokens(generated, condition)
             error = None
         except (ConditionError, ValueError) as exc:
             prediction = None

@@ -25,7 +25,7 @@ def numeric_norm(value):
     if isinstance(value, (int, float)):
         if isinstance(value, float) and value.is_integer():
             return int(value)
-        return round(float(value), 3) if isinstance(value, float) else value
+        return round(float(value), 6) if isinstance(value, float) else value
     if isinstance(value, dict):
         return {key: numeric_norm(val) for key, val in value.items()}
     if isinstance(value, list):
