@@ -12,12 +12,25 @@ class StationPoints:
         self.consecutive = {}
         self.interrogations = set()
         self.clocks = set()
+        self.max_frames = 1
+        self.frame_counts = defaultdict(set)
+        self.supervisory_directions = set()
+        self.object_counts = defaultdict(set)
+        self.duplicate_ioas = set()
 
     def observe(self, layout):
         direction, frames = layout
+        self.max_frames = max(self.max_frames, len(frames))
+        self.frame_counts[direction].add(len(frames))
         for frame in frames:
+            if frame[0] == "S":
+                self.supervisory_directions.add(direction)
             if frame[0] == "I":
-                _, tid, _, cot, oa, ca, objects = frame
+                _, tid, sq, cot, oa, ca, objects = frame
+                shape = direction, tid, cot, oa, ca, sq
+                self.object_counts[shape].add(len(objects))
+                if len({o[0] for o in objects}) != len(objects):
+                    self.duplicate_ioas.add(shape)
                 self.points[direction, tid, cot, oa, ca].update(ioa for ioa, _, _ in objects)
 
     def finish(self):
@@ -37,9 +50,10 @@ class StationPoints:
 
     def candidates(self, direction, guard_state, remaining, force_gi=False):
         if guard_state is None:
-            return (SUPERVISORY, *(h[1:] for h in self.points if h[0] == direction))
+            return (*((SUPERVISORY,) if direction in self.supervisory_directions else ()),
+                    *(h[1:] for h in self.points if h[0] == direction))
         candidates = []
-        if not force_gi and required(guard_state) <= remaining:
+        if direction in self.supervisory_directions and not force_gi and required(guard_state) <= remaining:
             candidates.append(SUPERVISORY)
         for server, tid, cot, oa, ca in self.points:
             if server != direction:

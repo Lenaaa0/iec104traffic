@@ -24,8 +24,9 @@ IP/TCP 头（同一 src/dst/port），Seq 恒为 0，没有握手、没有 ACK�
 
 from __future__ import annotations
 
+import random
 from dataclasses import dataclass, field
-from typing import List
+from typing import Dict, List, Optional
 
 from scapy.all import IP, TCP, Ether, Raw
 
@@ -91,6 +92,11 @@ class TcpFlowBuilder:
     mac_server: str = "02:00:00:00:00:02"
     #: 客户端窗口大小。
     window: int = 8192
+    #: 训练侧头字段画像 {"server": {...}, "client": {...}}：ttl/window 为
+    #: 频率字典，ipid_mode 为 monotonic/random，syn_options 为选项序列列表。
+    #: 未提供时保持原有默认头字段行为。
+    wire: Optional[Dict] = None
+    rng: Optional[random.Random] = None
 
     _client_state: _DirectionState = field(init=False)
     _server_state: _DirectionState = field(init=False)
@@ -102,6 +108,29 @@ class TcpFlowBuilder:
         # SYN 会消耗 1 个序号，因此初始 next_seq = ISN + 1。
         self._client_state = _DirectionState(next_seq=self.client_isn + 1)
         self._server_state = _DirectionState(next_seq=self.server_isn + 1)
+        self._rng = self.rng if self.rng is not None else random.Random(0)
+        self._ipid = {True: None, False: None}
+
+    def _sample(self, dist, default):
+        """按频率字典加权抽样；空画像回退默认值。"""
+        if not dist:
+            return default
+        keys = list(dist)
+        weights = list(dist.values())
+        return int(self._rng.choices(keys, weights=weights, k=1)[0])
+
+    @staticmethod
+    def _scapy_options(sequence):
+        """把画像中的选项序列转成 scapy TCP options。"""
+        result = []
+        for item in sequence or []:
+            if isinstance(item, list) and len(item) == 2:
+                result.append((item[0], item[1]))
+            elif item == "SAckOK":
+                result.append(("SAckOK", b""))
+            else:
+                result.append((item, None))
+        return result
 
     # -- 时间管理 -------------------------------------------------------
 
@@ -127,18 +156,43 @@ class TcpFlowBuilder:
         flags: str,
         payload: bytes = b"",
     ) -> object:
-        """构造一个 TCP 包（scapy 会自动计算 IP/TCP 校验和与长度）。"""
+        """构造一个 TCP 包（scapy 会自动计算 IP/TCP 校验和与长度）。
+
+        提供 wire 画像时，按训练侧统计设置 TTL、窗口、IP-ID 策略与 SYN
+        选项；否则保持原有默认头字段行为。
+        """
+        is_server = src.ip == self.server.ip
+        profile = (self.wire or {}).get("server" if is_server else "client") or {}
+        ttl = self._sample(profile.get("ttl"), 64)
+        window = self._sample(profile.get("window"), self.window)
+        ip_id = None
+        if profile.get("ipid_mode") == "monotonic":
+            if self._ipid[is_server] is None:
+                self._ipid[is_server] = self._rng.randrange(0, 65536)
+            else:
+                self._ipid[is_server] = (self._ipid[is_server] + 1) % 65536
+            ip_id = self._ipid[is_server]
+        elif profile.get("ipid_mode") == "random":
+            ip_id = self._rng.randrange(0, 65536)
+        kwargs = {}
+        if ip_id is not None:
+            kwargs["id"] = ip_id
+        tcp_kwargs = dict(
+            sport=src.port,
+            dport=dst.port,
+            seq=seq,
+            ack=ack,
+            flags=flags,
+            window=window,
+        )
+        if "S" in flags and profile.get("syn_options"):
+            options = self._scapy_options(self._sample(profile["syn_options"], None))
+            if options:
+                tcp_kwargs["options"] = options
         pkt = (
             Ether(src=src_mac, dst=dst_mac)
-            / IP(src=src.ip, dst=dst.ip)
-            / TCP(
-                sport=src.port,
-                dport=dst.port,
-                seq=seq,
-                ack=ack,
-                flags=flags,
-                window=self.window,
-            )
+            / IP(src=src.ip, dst=dst.ip, ttl=ttl, **kwargs)
+            / TCP(**tcp_kwargs)
         )
         if payload:
             pkt = pkt / Raw(load=payload)

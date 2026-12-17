@@ -18,6 +18,7 @@ from torch.nn.functional import cross_entropy
 
 from .events import CONTEXT, VOCAB, runs
 from .context import REPRESENTATIONS
+from .training_windows import training_windows
 from .model import MODEL_PATH, OUT, FieldModel
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -94,10 +95,10 @@ def train(args):
     flood_runs, f_types = runs(f_layouts, f_train_group, args.representation, scene=1)
     flood_val, _ = runs(f_layouts, f_val_group, args.representation, scene=1)
 
-    normal_train = windows(normal_runs, CONTEXT)
-    flood_train = windows(flood_runs, CONTEXT)
-    n_val = windows(normal_val, CONTEXT)
-    f_val = windows(flood_val, CONTEXT)
+    normal_train = training_windows(n_layouts,n_groups[0],scene=0,representation=args.representation)
+    flood_train = training_windows(f_layouts,f_train_group,scene=1,representation=args.representation)
+    n_val = training_windows(n_layouts,n_groups[1],scene=0,representation=args.representation)
+    f_val = training_windows(f_layouts,f_val_group,scene=1,representation=args.representation)
     val = rng.sample(n_val, min(len(n_val), 96)) + rng.sample(f_val, min(len(f_val), 96))
     print(dict(normal_streams=len(n_groups[0]), flood_streams=len(f_groups[0]),
                normal_windows=len(normal_train), flood_windows=len(flood_train),

@@ -1,0 +1,21 @@
+{
+  "name": "示例，必须替换成经审核的现场材料",
+  "site_contract": {
+    "name": "示例站点",
+    "evidence": {"kind": "example"},
+    "capture_sha256": [],
+    "complete_point_table": false,
+    "points": {
+      "13:1:100": {
+        "name": "示例电压点，非真实站点配置",
+        "unit": "V",
+        "scale": 1.0,
+        "offset": 0.0,
+        "min": 0.0,
+        "max": 250.0,
+        "allowed_cot": [3, 20],
+        "required": true
+      }
+    }
+  }
+}

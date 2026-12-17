@@ -4,6 +4,7 @@ import gc
 import json
 import math
 from collections import Counter, defaultdict, deque
+from copy import deepcopy
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,8 +18,8 @@ from iec104_native.sandi2.generate import assemble_events, write
 from iec104_native.sandi2.fields import entries
 from iec104_native.sandi_peft.generate import IDLE, advance, interactions
 from iec104_native.sandi_peft.wire import summary as wire_summary
-from .context import EventContext
-from .events import CONTEXT, SCENE_NORMAL, START, STATION, encode, read, select_record, usable
+from .context import EventContext, rebase_history
+from .events import CONTEXT, MAX_GAP, SCENE_NORMAL, START, STATION, encode, read, select_record, usable
 from .model import MODEL_PATH, OUT, load
 from .station import StationPoints
 
@@ -49,9 +50,11 @@ def readable(event):
 
 class Generator:
     def __init__(self, model, temperature=0.75, constraints=None, prefix=(), data=None, gap_cap=None,
-                 single_object=False, scene=0, server_only=False):
+                 single_object=False, scene=0, server_only=False, gap_temperature=None, source_shapes=False, training_planner=False, flood_type=None,
+                 normal_policy="auto", value_prior_mix=None, normal_exploration=0.0):
         self.model = model
         self.temperature = temperature
+        self.gap_temperature = temperature if gap_temperature is None else gap_temperature
         self.constraints = constraints or ("raw" if model.representation == "legacy" else "transactions")
         if self.constraints == "timed" and model.representation == "legacy":
             raise ValueError("The timing mode requires transaction-context weights")
@@ -60,8 +63,25 @@ class Generator:
         self.single_object = single_object
         self.scene = scene
         self.server_only = server_only
+        self.source_shapes = source_shapes
+        self.training_planner = training_planner
+        self.flood_type = flood_type
+        self.value_prior_mix = value_prior_mix
+        self.normal_exploration = normal_exploration
+        self.wire = None
+        self.planning_profiles = {}
+        self.background_stations = {}
+        self.field_support = {}
+        self.processes = {}
+        if normal_policy not in ("auto","activity_v7","multiscale_v5","regimes_v4","trajectory_v3","legacy"):
+            raise ValueError("normal_policy must be auto, activity_v7, multiscale_v5, regimes_v4, trajectory_v3 or legacy")
         layouts, groups, _ = read() if data is None else data
         self.fields = {"endpoints": [endpoint for _, endpoint, _ in groups[0]]}
+        profiles = getattr(model, "gap_profiles", {})
+        if profiles:
+            self.fields["endpoints"] = [e for e in self.fields["endpoints"] if f"{scene}:{e[-1]}" in profiles]
+            if not self.fields["endpoints"]:
+                raise ValueError("No station has a checkpoint-bound gap profile")
         self.known = {}
         self.known_points = {}
         self.stations = {}
@@ -83,6 +103,43 @@ class Generator:
                     catalog.observe(layout)
         for catalog in self.stations.values():
             catalog.finish()
+        if training_planner:
+            from .planning import Profile
+            from .support import FieldSupport
+            for station in self.stations:
+                rows = [row for row in groups[0] if row[1][-1] == station]
+                if any(r is not None and any(f[0] == "I" for f in layouts[r[0]][1]) for _,_,seq in rows for r in seq):
+                    self.planning_profiles[station] = Profile(layouts, rows, self.scene)
+                    self.field_support[station] = FieldSupport(layouts, rows, self.scene)
+                    if not self.scene:
+                        if (station == 6 and normal_policy != "legacy" and not single_object
+                                and not server_only and source_shapes and not self.prefix and
+                                self.constraints == "transactions" and getattr(model,"representation",None)=="delta"):
+                            from .normal_process import NormalProcess
+                            from .normal_regimes import RegimeProfile
+                            from .normal_multiscale import MultiscaleProfile
+                            from .normal_revisit import RevisitProfile
+                            from .normal_activity import ActivityProfile
+                            cls = {"activity_v7":ActivityProfile, "trajectory_v3":NormalProcess, "regimes_v4":RegimeProfile,
+                                   "multiscale_v5":MultiscaleProfile, "auto":RevisitProfile}[normal_policy]
+                            args = layouts,rows,self.field_support[station].dynamics,profiles.get(f"0:{station}")
+                            profile = cls(*args)
+                            if not profile.ready and cls is ActivityProfile:
+                                profile = RevisitProfile(*args)
+                            if not profile.ready and isinstance(profile, RevisitProfile):
+                                profile = MultiscaleProfile(*args)
+                            if not profile.ready and isinstance(profile, MultiscaleProfile):
+                                profile = RegimeProfile(*args)
+                            if not profile.ready and cls is not NormalProcess:
+                                profile = NormalProcess(*args)
+                            if profile.ready:
+                                self.processes[station] = profile
+                        background = StationPoints()
+                        for layout in layouts:
+                            if usable(layout) and structure(layout) in self.known[station] and all(f[0] == "S" or (f[1] not in (100,103) and f[3] != 20) for f in layout[1]):
+                                background.observe(layout)
+                        background.finish()
+                        self.background_stations[station] = background
         self.deadlines = training_deadlines(layouts, groups[0]) if self.constraints == "timed" else {}
 
     @staticmethod
@@ -93,11 +150,36 @@ class Generator:
     @torch.inference_mode()
     def sequence(self, length, rng, station):
         state = Counter()
+        plans = None
+        process = None
+        planning_meta = None
+        coverage_seen = set()
+        if self.training_planner:
+            seed = int(torch.randint(0, 2**31-1, (), device="cuda", generator=rng).item())
+            plans, planning_meta = self.planning_profiles[station].plans(length, seed, self.server_only, self.flood_type)
+            if station in self.processes:
+                profile = self.processes[station]
+                if not getattr(profile, 'point_inventory', None) and getattr(profile, 'coverage_layouts', None):
+                    profile.point_inventory = self.known_points[station]
+                try:
+                    process = profile.session(seed, length)
+                except TypeError:
+                    process = profile.session(seed)
+                planning_meta["mode"] = "normal_conditional_layout_neural_fields"
+                if hasattr(process, "schedule_session"):
+                    plans = process.schedule_session(plans)
+                    planning_meta["mode"] = ("normal_multiscale_neural_fields" if hasattr(process,"observe_gap")
+                                             else "normal_regimes_neural_fields")
+            state.update({"scheduled_" + role: sum(p.role == role for p in plans) for role in {p.role for p in plans}})
         history = deque()
+        history_events = deque()
         history_size = 0
         cache = None
         position = 0
         context = EventContext(self.model.representation)
+        context.gap_profile = getattr(self.model, "gap_profiles", {}).get(f"{self.scene}:{station}")
+        if getattr(self.model, "gap_profiles", {}) and context.gap_profile is None:
+            raise ValueError("Station is missing from checkpoint gap profiles")
         catalog = self.stations[station] if self.constraints != "raw" else None
         transaction = IDLE if self.constraints in ("transactions", "timed") else None
         clock = {}
@@ -106,31 +188,86 @@ class Generator:
             record = [START, *context.prefix(), *encode(layout, gap, values, context)]
             clocks = [0 for key in points(layout) if FORM[key[2]][2]]
             history.append(record)
+            history_events.append(((layout,gap,values,clocks),deepcopy(context.transactions)))
             history_size += len(record)
             context.ingest(layout, gap, values, clocks)
         while history and history_size > CONTEXT * 3 // 4:
             history_size -= len(history.popleft())
+            history_events.popleft()
         time_origin = context.transactions.time_us
         for i in range(length):
+            if context.gap_profile:
+                context.gap_jitter = torch.rand((), device="cuda", generator=rng).item()
             prefix = [START, *context.prefix()]
             if cache is None or position >= CONTEXT:
                 if position >= CONTEXT:
                     while history and history_size > CONTEXT * 3 // 4:
                         history_size -= len(history.popleft())
+                        history_events.popleft()
+                context, retained = rebase_history(list(history_events), context)
+                history = deque(retained)
+                history_size = sum(map(len, history))
+                prefix = [START, *context.prefix()]
+                state["numeric_context_rebases"] += 1
                 cache, position = None, 0
                 scene_tokens = [SCENE_NORMAL + self.scene] if getattr(self.model, "scene_conditioned", False) else []
                 pending = [*scene_tokens, STATION + station, *(t for record in history for t in record), *prefix]
             else:
                 pending.extend(prefix)
+            transaction_snapshot = deepcopy(context.transactions)
             record = prefix.copy()
             timing = None
             if station in self.deadlines and transaction[1]:
                 deadline = self.deadlines[station]
                 elapsed = context.transactions.time_us - context.transactions.gi[2]
                 timing = (max(0, deadline - elapsed), (5 - transaction[1]) * max(1, deadline // 8))
-            grammar = select_record(context, catalog, transaction, length - i - 1, timing,
-                                    self.gap_cap if self.gap_cap is not None else 2_000_000,
-                                    self.single_object, self.server_only)
+            plan = plans[i] if plans else None
+            active_catalog = catalog
+            needs_business = i == length-1 and not state["i_records"]
+            if process is not None:
+                plan = process.prepare(plan,require_business=needs_business)
+                context.normal_process = process
+                if (plan.role == "background" and hasattr(process, "coverage_plan")):
+                    cov = process.coverage_plan(coverage_seen, i, plan)
+                    if cov is not None:
+                        plan = cov
+                        state["coverage_records"] += 1
+                    elif (self.normal_exploration > 0 and not needs_business
+                          and torch.rand((), device="cuda", generator=rng).item() < self.normal_exploration):
+                        # Rare training layouts are invisible to the frequency-driven
+                        # revisit scheduler. A small neural-exploration budget lets the
+                        # catalog-domain grammar emit them again (same path as the
+                        # pre-scheduler generator), restoring low-frequency point coverage.
+                        # The background catalog excludes cot-20 data and system commands,
+                        # so exploration records cannot advance transaction state and
+                        # desynchronise the scheduled plan sequence.
+                        plan = None
+                        active_catalog = self.background_stations[station]
+                        state["exploration_records"] += 1
+                elif (self.normal_exploration > 0 and not needs_business and plan.role == "background"
+                        and torch.rand((), device="cuda", generator=rng).item() < self.normal_exploration):
+                    # Rare training layouts are invisible to the frequency-driven
+                    # revisit scheduler. A small neural-exploration budget lets the
+                    # catalog-domain grammar emit them again (same path as the
+                    # pre-scheduler generator), restoring low-frequency point coverage.
+                    # The background catalog excludes cot-20 data and system commands,
+                    # so exploration records cannot advance transaction state and
+                    # desynchronise the scheduled plan sequence.
+                    plan = None
+                    active_catalog = self.background_stations[station]
+                    state["exploration_records"] += 1
+            elif plan is not None and plan.role == "background" and not needs_business:
+                # Keep neural direction, header, count, point, value and timing
+                # sampling for normal background; only transactions are scheduled.
+                active_catalog = self.background_stations[station]
+                plan = None
+            support = self.field_support.get(station)
+            direction = plan.layout[0] if plan is not None else None
+            gap_bounds = support.gap_range(context,direction) if support and self.gap_cap is None else None
+            grammar = select_record(context, active_catalog, transaction, length - i - 1, timing,
+                                    self.gap_cap if self.gap_cap is not None else (MAX_GAP if context.gap_profile else 2_000_000),
+                                    self.single_object, self.server_only, self.source_shapes, plan, support, gap_bounds,
+                                    value_mix=self.value_prior_mix)
             domain = next(grammar)
             while True:
                 if len(domain) == 1:
@@ -148,7 +285,13 @@ class Generator:
                     mask = logits.argmax() != allowed[choices.argmax()]
                     state["constrained_argmax"] += int(mask.item())
                     state["sampled_tokens"] += 1
-                    weights = (choices / self.temperature).softmax(-1)
+                    field_temperature = self.gap_temperature if len(record) < len(prefix) + 3 else self.temperature
+                    weights = (choices / field_temperature).softmax(-1)
+                    if hasattr(domain,"prior"):
+                        prior=torch.tensor(domain.prior,device=weights.device,dtype=weights.dtype)
+                        mix=getattr(domain,"mix",.5)
+                        weights=(1-mix)*weights+mix*prior
+                        state["empirical_prior_tokens"]+=1
                     token = domain[torch.multinomial(weights, 1, generator=rng).item()]
                 pending.append(token)
                 record.append(token)
@@ -158,6 +301,8 @@ class Generator:
                     event = done.value
                     break
             layout, gap, values, clocks = event
+            if process is not None and hasattr(process,"observe_gap"):
+                process.observe_gap(gap)
             if timing:
                 state["gi_timing_slots"] += 1
                 state["gi_timing_progress_required"] += int(gap + timing[1] >= timing[0])
@@ -171,10 +316,12 @@ class Generator:
                 event = (layout, gap, values, clocks)
             context.ingest(layout, gap, values, clocks)
             history.append(record)
+            history_events.append((event, transaction_snapshot))
             history_size += len(record)
             events.append(event)
             traces.append(dict(tokens=record, event=readable(event)))
             keys = [key for key, _, _ in entries(layout, values, clocks)]
+            coverage_seen.update(keys)
             if any(f[0] == "I" for f in layout[1]):
                 state["i_records"] += 1
                 if structure(layout) not in self.known[station]:
@@ -184,14 +331,17 @@ class Generator:
             state["unknown_ioa"] += sum(key not in self.known_points[station] for key in keys)
         if transaction is not None and transaction != IDLE:
             raise RuntimeError("Transaction grammar left a pending request")
-        return events, traces, dict(state, prefilled_records=len(self.prefix))
+        stats = dict(state, prefilled_records=len(self.prefix), planning=planning_meta, empirical_support=self.field_support[station].metadata() if station in self.field_support else None)
+        if process is not None:
+            stats["normal_process"] = process.metadata()
+        return events, traces, stats
 
     def sequences(self, lengths, rng, endpoints):
         return [self.sequence(length, rng, endpoint[-1]) for length, endpoint in zip(lengths, endpoints)]
 
     def assemble(self, block, endpoint, base, rng):
         events, traces, stats = block
-        packets, expected, summary = assemble_events(events, endpoint, base)
+        packets, expected, summary = assemble_events(events, endpoint, base, self.wire, rng)
         return packets, expected, dict(summary, field_sampling=stats, model_events=traces,
                                        constraints=self.constraints, representation=self.model.representation)
 
