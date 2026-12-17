@@ -98,10 +98,11 @@ class Generator:
         return assemble_events(events(), ep, base)
 
 
-def assemble_events(events, ep, base):
+def assemble_events(events, ep, base, wire=None, rng=None):
     """Encode supplied application events into a complete TCP/STARTDT capture."""
     c,port,s=ep
-    flow=TcpFlowBuilder(TcpEndpoint(f"192.0.2.{c}",port),TcpEndpoint(f"198.51.100.{s}",2404),base_timestamp=base)
+    flow=TcpFlowBuilder(TcpEndpoint(f"192.0.2.{c}",port),TcpEndpoint(f"198.51.100.{s}",2404),base_timestamp=base,
+                        wire=wire, rng=rng)
     flow.handshake()
     flow.send_data_at(CLIENT,bytes.fromhex("680407000000"),.004)
     flow.send_data_at(SERVER,bytes.fromhex("68040b000000"),.005)
