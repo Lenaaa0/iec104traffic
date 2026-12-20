@@ -16,7 +16,7 @@ from peft import LoraConfig, inject_adapter_in_model
 
 from iec104_generation.trafficllm_backend import ChatGLM2Backend
 from iec104_native.field_runtime import finalize
-from .schema import VOCAB, OUT_END, EDIT
+from .schema import VOCAB, OUT_END, EDIT, SAMPLE
 
 ROOT = Path(__file__).resolve().parents[2]
 MODEL_PATH = ROOT / "models/chatglm2/chatglm2-6b"
@@ -25,25 +25,42 @@ MODEL_PATH = ROOT / "models/chatglm2/chatglm2-6b"
 class TamperFieldModel(nn.Module):
     """Field-token ChatGLM2 with a new condition/edit vocabulary."""
 
-    def __init__(self, model_path=MODEL_PATH, lora_layers: int = 12):
+    def __init__(self, model_path=MODEL_PATH, lora_layers: int = 12,
+                 pre_seq_len: int | None = None, prefix_path=None, lora_mlp: bool = False):
         super().__init__()
-        backend = ChatGLM2Backend(str(model_path), pre_seq_len=None, dtype="bfloat16", device="cuda")
+        backend = ChatGLM2Backend(
+            str(model_path), peft_path=str(prefix_path) if prefix_path else None,
+            pre_seq_len=pre_seq_len if (pre_seq_len or prefix_path) else None,
+            dtype="bfloat16", device="cuda")
         backend._load()
         self.backbone = backend._model.transformer.requires_grad_(False)
         layers = self.backbone.num_layers
         targets = [f"encoder.layers.{i}.self_attention.query_key_value"
                    for i in range(layers - lora_layers, layers)]
+        if lora_mlp:
+            targets += [f"encoder.layers.{i}.self_attention.dense"
+                        for i in range(layers - lora_layers, layers)]
+            targets += [f"encoder.layers.{i}.mlp.dense_h_to_4h"
+                        for i in range(layers - lora_layers, layers)]
+            targets += [f"encoder.layers.{i}.mlp.dense_4h_to_h"
+                        for i in range(layers - lora_layers, layers)]
         inject_adapter_in_model(LoraConfig(r=8, lora_alpha=16, target_modules=targets), self.backbone)
+        # PEFT injection freezes non-adapter parameters; re-enable the learned
+        # ChatGLM2 prefix encoder here when this field model uses prefix tuning.
+        if getattr(self.backbone, "prefix_encoder", None) is not None:
+            self.backbone.prefix_encoder.requires_grad_(True)
         hidden = self.backbone.config.hidden_size
         self.input = nn.Embedding(VOCAB, hidden)
         self.output = nn.Linear(hidden, VOCAB)
         self.token_schema = "tamper_v1"
         finalize(self)
 
-    def forward(self, tokens, cache=None, position=None, use_cache=False, last=False):
+    def forward(self, tokens, cache=None, position=None, use_cache=False, last=False,
+                attention_mask=None):
         embeds = self.input(tokens).transpose(0, 1).contiguous().bfloat16()
         out = self.backbone(input_ids=tokens, inputs_embeds=embeds, past_key_values=cache,
-                            position_ids=position, use_cache=use_cache, return_dict=True)
+                            position_ids=position, attention_mask=attention_mask,
+                            use_cache=use_cache, return_dict=True)
         hidden = out.last_hidden_state[-1:] if last else out.last_hidden_state
         return self.output(hidden.transpose(0, 1).float()), out.past_key_values
 
@@ -123,7 +140,10 @@ def load_model(path, model_path=MODEL_PATH) -> tuple[TamperFieldModel, dict]:
     raw = Path(path).read_bytes()
     state = torch.load(io.BytesIO(raw), map_location="cpu", weights_only=True)
     lora_layers = int(state.get("lora_layers", _lora_layer_count(state["weights"])))
-    model = TamperFieldModel(model_path=model_path, lora_layers=lora_layers)
+    pre_seq_len = state.get("pre_seq_len")
+    lora_mlp = bool(state.get("lora_mlp", any("mlp.dense_h_to_4h" in key for key in state["weights"])))
+    model = TamperFieldModel(model_path=model_path, lora_layers=lora_layers,
+                             pre_seq_len=pre_seq_len, lora_mlp=lora_mlp)
     if state.get("token_schema") not in (None, "tamper_v1"):
         raise ValueError("checkpoint token schema is not tamper_v1")
     weights = state["weights"]
@@ -143,6 +163,8 @@ def load_model(path, model_path=MODEL_PATH) -> tuple[TamperFieldModel, dict]:
         "output_format": state.get("output_format", "edit_list"),
         "prompt_order": state.get("prompt_order", "condition_first"),
         "lora_layers": lora_layers,
+        "pre_seq_len": pre_seq_len,
+        "lora_mlp": lora_mlp,
     }
     return model, checkpoint
 
@@ -297,4 +319,129 @@ def generate_range_format_constrained(model: TamperFieldModel, prompt: list[int]
         position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
         logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
         position += 1
+    return generated
+
+
+@torch.inference_mode()
+def generate_full_format_constrained(model: TamperFieldModel, prompt: list[int], value_width: int,
+                                     sample_count: int, max_new_tokens: int = 220) -> list[int]:
+    """Greedy decode a complete target-channel trajectory.
+
+    The format is forced to SAMPLE,index,value for index 0..N-1, then OUT_END.
+    Sample headers and indices are format structure; every value sign and
+    magnitude byte is chosen by the model.  No condition window or expected
+    value is consulted.
+    """
+    if not prompt:
+        raise ValueError("empty prompt")
+    if sample_count < 1:
+        raise ValueError("sample_count must be positive")
+    tokens = torch.tensor([prompt], dtype=torch.long, device="cuda")
+    positions = torch.arange(len(prompt), dtype=torch.long, device="cuda").unsqueeze(0)
+    logits, cache = model(tokens, None, positions, use_cache=True, last=True)
+    position = len(prompt)
+    generated: list[int] = []
+    for sample_index in range(sample_count):
+        # SAMPLE header and its index are the declared output structure.
+        for forced in (SAMPLE, sample_index):
+            generated.append(forced)
+            if position >= 512:
+                return generated
+            token_tensor = torch.tensor([[forced]], dtype=torch.long, device="cuda")
+            position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+            logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+            position += 1
+        # sign token is a model decision
+        score = logits[0, -1]
+        allowed = torch.tensor([0, 1], device="cuda", dtype=torch.long)
+        mask = torch.full_like(score, float("-inf"))
+        mask[allowed] = score[allowed]
+        token = int(mask.argmax().item())
+        generated.append(token)
+        if position >= 512:
+            return generated
+        token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+        position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+        logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+        position += 1
+        # value magnitude bytes are model decisions
+        for _ in range(value_width):
+            score = logits[0, -1]
+            allowed = torch.arange(256, device="cuda", dtype=torch.long)
+            mask = torch.full_like(score, float("-inf"))
+            mask[allowed] = score[allowed]
+            token = int(mask.argmax().item())
+            generated.append(token)
+            if position >= 512:
+                return generated
+            token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+            position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+            logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+            position += 1
+    # The trajectory is complete; the only allowed closing token is OUT_END.
+    generated.append(OUT_END)
+    return generated
+
+
+@torch.inference_mode()
+def generate_full_marked_format_constrained(model: TamperFieldModel, prompt: list[int],
+                                            value_width: int, sample_count: int,
+                                            max_new_tokens: int = 220) -> list[int]:
+    """Decode a complete trajectory with a model-chosen SAMPLE/EDIT header.
+
+    sample indices and count are format structure; the header choice, value
+    sign and every magnitude byte are chosen by the model.  No condition window
+    or expected label is consulted.
+    """
+    if not prompt:
+        raise ValueError("empty prompt")
+    if sample_count < 1:
+        raise ValueError("sample_count must be positive")
+    tokens = torch.tensor([prompt], dtype=torch.long, device="cuda")
+    positions = torch.arange(len(prompt), dtype=torch.long, device="cuda").unsqueeze(0)
+    logits, cache = model(tokens, None, positions, use_cache=True, last=True)
+    position = len(prompt)
+    generated: list[int] = []
+    for sample_index in range(sample_count):
+        # Header: SAMPLE (unchanged) or EDIT (changed), chosen by the model.
+        score = logits[0, -1]
+        allowed = torch.tensor([SAMPLE, EDIT], device="cuda", dtype=torch.long)
+        mask = torch.full_like(score, float("-inf"))
+        mask[allowed] = score[allowed]
+        header = int(mask.argmax().item())
+        for token in (header, sample_index):
+            generated.append(token)
+            if position >= 512:
+                return generated
+            token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+            position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+            logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+            position += 1
+        # Sign and magnitude values are model decisions.
+        score = logits[0, -1]
+        allowed = torch.tensor([0, 1], device="cuda", dtype=torch.long)
+        mask = torch.full_like(score, float("-inf"))
+        mask[allowed] = score[allowed]
+        token = int(mask.argmax().item())
+        generated.append(token)
+        if position >= 512:
+            return generated
+        token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+        position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+        logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+        position += 1
+        for _ in range(value_width):
+            score = logits[0, -1]
+            allowed = torch.arange(256, device="cuda", dtype=torch.long)
+            mask = torch.full_like(score, float("-inf"))
+            mask[allowed] = score[allowed]
+            token = int(mask.argmax().item())
+            generated.append(token)
+            if position >= 512:
+                return generated
+            token_tensor = torch.tensor([[token]], dtype=torch.long, device="cuda")
+            position_tensor = torch.tensor([[position]], dtype=torch.long, device="cuda")
+            logits, cache = model(token_tensor, cache, position_tensor, use_cache=True, last=True)
+            position += 1
+    generated.append(OUT_END)
     return generated

@@ -102,3 +102,42 @@ def test_range_target_roundtrip_and_non_contiguous_rejection():
         broken.range_target()
     with pytest.raises(ConditionError):
         parse_range_edit_tokens([EDIT, 1, 2, 0, 0, 0, 0, OUT_END], condition)
+
+
+def test_full_trajectory_target_roundtrip_and_structure():
+    from iec104_native.tamper.schema import (ConditionError, TrajectoryExample,
+                                            parse_full_trajectory_tokens)
+    condition = validate_condition({"type": "tamper", "op": "set", "ca": 1, "type_id": 36,
+                                    "ioa": 10, "start_ms": 100, "end_ms": 200, "value": 7.5})
+    samples = ({"idx": 0, "t_ms": 50, "value": 1.0}, {"idx": 1, "t_ms": 100, "value": 2.0},
+               {"idx": 2, "t_ms": 199, "value": 3.0})
+    edits = ({"idx": 1, "new_value": 7.5}, {"idx": 2, "new_value": 7.5})
+    example = TrajectoryExample(condition, samples, edits)
+    target = example.full_target()
+    assert target[0] == SAMPLE and target[1] == 0 and target[-1] == OUT_END
+    parsed = parse_full_trajectory_tokens(target, condition, 3)
+    assert [x["new_value"] for x in parsed] == [1.0, 7.5, 7.5]
+    inputs, labels = example.full_training_tensors()
+    assert labels[len(example.prompt()) - 1] == target[0]
+    with pytest.raises(ConditionError):
+        parse_full_trajectory_tokens(target[:-1], condition, 3)
+    with pytest.raises(ConditionError):
+        parse_full_trajectory_tokens(target[:-1] + [OUT_END], condition, 2)
+
+
+def test_full_marked_trajectory_headers_roundtrip():
+    from iec104_native.tamper.schema import (ConditionError, TrajectoryExample,
+                                            parse_full_marked_tokens)
+    condition = validate_condition({"type": "tamper", "op": "add", "ca": 1, "type_id": 36,
+                                    "ioa": 10, "start_ms": 100, "end_ms": 200, "value": 2.5})
+    samples = ({"idx": 0, "t_ms": 50, "value": 1.0}, {"idx": 1, "t_ms": 100, "value": 2.0},
+               {"idx": 2, "t_ms": 199, "value": 3.0})
+    edits = ({"idx": 1, "new_value": 4.5}, {"idx": 2, "new_value": 5.5})
+    example = TrajectoryExample(condition, samples, edits)
+    target = example.full_marked_target()
+    assert target[0] == SAMPLE and target[6] == EDIT
+    parsed = parse_full_marked_tokens(target, condition, 3)
+    assert [x["changed"] for x in parsed] == [False, True, True]
+    assert [x["new_value"] for x in parsed] == [1.0, 4.5, 5.5]
+    with pytest.raises(ConditionError):
+        parse_full_marked_tokens(target[:-1], condition, 3)

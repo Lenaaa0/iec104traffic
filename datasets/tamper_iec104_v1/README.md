@@ -71,6 +71,10 @@ Field model max token length in the current build: 409 (context configured at 51
 - `text_field_12`: each original 24-sample chunk is split into two 12-sample chunks.  Input
   is text (`condition JSON + sample lines`), output is a JSON list `[[idx,new_value],...]`.
   This was a partial attempt (600/2315 steps) and is **not** the selected field model.
+- `trajectory_full`: full new target-channel trajectory (every sample's value), no free-form
+  index/range list.  This is the later pure-ChatGLM2 field format.
+- `trajectory_full_marked`: same, plus an explicit `SAMPLE`/`EDIT` header per sample.
+- `trajectory_full_scale`, `trajectory_full_marked_scale`: 22000-example expanded variants.
 - The instruction model training corpus was not extended with the scale/text variants.
   The condition parser is evaluated on held-out group-2 conditions and held-out phrasings.
 

@@ -7,6 +7,8 @@
 
 > **执行状态（2026-12-18，阶段交接）**：指令模型已达成（篡改测试 98/100，未见改写 97/100）；条件轨迹 field 模型尚未达成（最优语法约束版本正例 exact 1.2%，端到端 field 输出为空）。已尝试编辑列表、区间+值、全 28 层 LoRA、22000 条 scale 数据和文本级 12 点模型；失败分析与复跑命令见 `docs/TAMPER_V1_HANDOFF.md` 和 `reports/tamper_v1_2026-12-17/README.md`。本轮是阶段交接，不是完成验收。
 
+> **2026-12-20 追加约束**：用户明确 field 篡改轨迹生成必须由 ChatGLM2 完成；已停止“只让 ChatGLM2 解析条件、由学习式指针/数值头生成”的路线。纯 ChatGLM2 field 改用整条目标通道轨迹输出，fix attention mask，并尝试 changed-weight、22000 条数据、prefix、MLP-LoRA；结果仍不可用，详见 `reports/tamper_v1_2026-12-17/PURE_CHATGLM2_FIELD.md`。
+
 ## 0. 基线与隔离约定
 
 - 现有代码已推送到 `origin/main`：

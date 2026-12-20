@@ -1,0 +1,132 @@
+{
+  "model": {
+    "path": "/root/autodl-tmp/users/zln/workspace/trafficLLM/iec104_native/output/tamper_v1/trajectory_model/tamper_field_prefix_mlp_v1.pt",
+    "sha256": "f80793b8bf9baf2b6b414ae88f4e42b737f1aba497cec54389cd3c5b502498c9",
+    "step": 3000,
+    "validation": 0.7305959215301948,
+    "seed": 20261241,
+    "init": {
+      "resume": {
+        "path": "/root/autodl-tmp/users/zln/workspace/trafficLLM/iec104_native/output/tamper_v1/trajectory_model/tamper_field_prefix_v1.pt",
+        "sha256": "8b731e644220594080eb60195330d4064db70c9564078da5ea5460d9093738b1",
+        "step": 3000,
+        "validation": 0.7534054696929505
+      }
+    },
+    "token_schema": "tamper_v1",
+    "output_format": "full",
+    "prompt_order": "condition_first",
+    "lora_layers": 28,
+    "pre_seq_len": 128,
+    "lora_mlp": true
+  },
+  "mode": "format",
+  "cases": "/root/autodl-tmp/users/zln/workspace/trafficLLM/datasets/tamper_iec104_v1/trajectory_full/test.jsonl",
+  "n": 100,
+  "overall": {
+    "n": 100,
+    "format_valid": 1.0,
+    "sequence_exact": 0.14,
+    "sample_exact": 0.6010977380107815,
+    "changed_value_exact": 0.5147777777777778,
+    "unchanged_value_exact": 0.6222040146479506,
+    "selection_precision": 0.31599444999445,
+    "selection_recall": 0.5645873015873015,
+    "positive_sequence_exact": 0.0
+  },
+  "by_class": {
+    "positive": {
+      "n": 81,
+      "format_valid": 1.0,
+      "sequence_exact": 0.0,
+      "sample_exact": 0.5361288946635163,
+      "changed_value_exact": 0.40096021947873794,
+      "unchanged_value_exact": 0.5621860263143422,
+      "selection_precision": 0.21727709875858023,
+      "selection_recall": 0.5241818538114834,
+      "positive_sequence_exact": 0.0
+    },
+    "negative": {
+      "n": 19,
+      "format_valid": 1.0,
+      "sequence_exact": 0.7368421052631579,
+      "sample_exact": 0.8780701754385966,
+      "changed_value_exact": 1.0,
+      "unchanged_value_exact": 0.8780701754385966,
+      "selection_precision": 0.7368421052631579,
+      "selection_recall": 0.7368421052631579,
+      "positive_sequence_exact": 0.0
+    }
+  },
+  "by_op": {
+    "set": {
+      "n": 47,
+      "format_valid": 1.0,
+      "sequence_exact": 0.0425531914893617,
+      "sample_exact": 0.5063895966301147,
+      "changed_value_exact": 0.818676122931442,
+      "unchanged_value_exact": 0.36357884978192684,
+      "selection_precision": 0.3238844488844489,
+      "selection_recall": 0.7569739952718676,
+      "positive_sequence_exact": 0.0
+    },
+    "add": {
+      "n": 53,
+      "format_valid": 1.0,
+      "sequence_exact": 0.22641509433962265,
+      "sample_exact": 0.6850842030087313,
+      "changed_value_exact": 0.24528301886792453,
+      "unchanged_value_exact": 0.8515508589631037,
+      "selection_precision": 0.3089976585259604,
+      "selection_recall": 0.3939802336028751,
+      "positive_sequence_exact": 0.0
+    }
+  },
+  "by_type": {
+    "13": {
+      "n": 24,
+      "format_valid": 1.0,
+      "sequence_exact": 0.08333333333333333,
+      "sample_exact": 0.52245115995116,
+      "changed_value_exact": 0.3333333333333333,
+      "unchanged_value_exact": 0.595486111111111,
+      "selection_precision": 0.2887070105820106,
+      "selection_recall": 0.4603174603174603,
+      "positive_sequence_exact": 0.0
+    },
+    "34": {
+      "n": 22,
+      "format_valid": 1.0,
+      "sequence_exact": 0.13636363636363635,
+      "sample_exact": 0.6225721358132424,
+      "changed_value_exact": 0.5454545454545454,
+      "unchanged_value_exact": 0.6086038961038961,
+      "selection_precision": 0.30615471485036705,
+      "selection_recall": 0.5454545454545454,
+      "positive_sequence_exact": 0.0
+    },
+    "36": {
+      "n": 30,
+      "format_valid": 1.0,
+      "sequence_exact": 0.13333333333333333,
+      "sample_exact": 0.6081349206349207,
+      "changed_value_exact": 0.5492592592592592,
+      "unchanged_value_exact": 0.625732958879412,
+      "selection_precision": 0.2509418278983496,
+      "selection_recall": 0.585925925925926,
+      "positive_sequence_exact": 0.0
+    },
+    "9": {
+      "n": 24,
+      "format_valid": 1.0,
+      "sequence_exact": 0.20833333333333334,
+      "sample_exact": 0.6512629731379731,
+      "changed_value_exact": 0.625,
+      "unchanged_value_exact": 0.6569775132275132,
+      "selection_precision": 0.4336174242424242,
+      "selection_recall": 0.6597222222222222,
+      "positive_sequence_exact": 0.0
+    }
+  },
+  "elapsed_s": 141.2983977496624
+}

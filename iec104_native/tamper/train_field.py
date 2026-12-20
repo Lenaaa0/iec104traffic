@@ -47,6 +47,8 @@ def tensor_batch(rows: list[dict], indices: list[int]):
     width = max(len(row["input_ids"]) for row in batch)
     tokens = torch.zeros((len(batch), width), dtype=torch.long, device="cuda")
     labels = torch.full((len(batch), width), -100, dtype=torch.long, device="cuda")
+    attention = torch.zeros((len(batch), width), dtype=torch.long, device="cuda")
+    weights = torch.zeros((len(batch), width), dtype=torch.float32, device="cuda")
     for b, row in enumerate(batch):
         x = row["input_ids"]
         y = row["labels"]
@@ -54,22 +56,35 @@ def tensor_batch(rows: list[dict], indices: list[int]):
             raise ValueError("input_ids and labels must have equal lengths")
         tokens[b, :len(x)] = torch.tensor(x, dtype=torch.long, device="cuda")
         labels[b, :len(y)] = torch.tensor(y, dtype=torch.long, device="cuda")
-    return tokens, labels
+        attention[b, :len(x)] = 1
+        if "label_weights" in row:
+            w = row["label_weights"]
+            if len(w) != len(y):
+                raise ValueError("label_weights and labels must have equal lengths")
+            weights[b, :len(w)] = torch.tensor(w, dtype=torch.float32, device="cuda")
+        else:
+            weights[b, :len(y)] = (torch.tensor(y, device="cuda") != -100).float()
+    return tokens, labels, attention, weights
 
 
 def objective(model: TamperFieldModel, rows: list[dict], indices: list[int]):
-    tokens, labels = tensor_batch(rows, indices)
-    logits, _ = model(tokens)
+    tokens, labels, attention, weights = tensor_batch(rows, indices)
+    logits, _ = model(tokens, attention_mask=attention)
     flat_logits = logits.reshape(-1, VOCAB)
     flat_labels = labels.reshape(-1)
+    flat_weights = weights.reshape(-1)
     valid = flat_labels != -100
-    count = int(valid.sum().item())
-    if count == 0:
+    valid_count = int(valid.sum().item())
+    if valid_count == 0:
         raise RuntimeError("batch has no target tokens")
-    loss_sum = cross_entropy(flat_logits, flat_labels, ignore_index=-100, reduction="sum")
+    per_token = cross_entropy(flat_logits, flat_labels, ignore_index=-100, reduction="none")
+    denom = flat_weights.sum()
+    if float(denom.item()) <= 0:
+        raise RuntimeError("batch has no positive label weights")
+    loss_sum = (per_token * flat_weights).sum()
     predictions = flat_logits.argmax(dim=-1)
     accuracy = float((predictions[valid] == flat_labels[valid]).float().mean().item())
-    return loss_sum, count, accuracy
+    return loss_sum, float(denom.item()), accuracy
 
 
 @torch.inference_mode()
@@ -103,8 +118,12 @@ def main():
     parser.add_argument("--seed", type=int, default=20261217)
     parser.add_argument("--max-train", type=int, default=0)
     parser.add_argument("--max-val", type=int, default=0)
-    parser.add_argument("--output-format", choices=("edit_list", "range"), default="edit_list")
+    parser.add_argument("--output-format", choices=("edit_list", "range", "full", "full_marked"), default="edit_list")
     parser.add_argument("--lora-layers", type=int, default=12)
+    parser.add_argument("--pre-seq-len", type=int, default=0)
+    parser.add_argument("--prefix-path", type=Path)
+    parser.add_argument("--prefix-lr", type=float, default=None)
+    parser.add_argument("--lora-mlp", action="store_true")
     args = parser.parse_args()
 
     torch.manual_seed(args.seed)
@@ -115,7 +134,10 @@ def main():
     if not train_rows or not val_rows:
         raise RuntimeError("empty training or validation split")
 
-    model = TamperFieldModel(model_path=args.model_path, lora_layers=args.lora_layers)
+    pre_seq_len = args.pre_seq_len or None
+    model = TamperFieldModel(model_path=args.model_path, lora_layers=args.lora_layers,
+                             pre_seq_len=pre_seq_len, prefix_path=args.prefix_path,
+                             lora_mlp=args.lora_mlp)
     init_meta = None
     if args.resume:
         resume_meta = load_tamper_weights(model, args.resume)
@@ -124,7 +146,14 @@ def main():
         init_meta = load_scene_init(model, args.init)
     model.train()
     params = [p for p in model.parameters() if p.requires_grad]
-    opt = torch.optim.AdamW(params, lr=args.lr, fused=True)
+    prefix_params = [p for name, p in model.named_parameters()
+                     if "prefix_encoder" in name and p.requires_grad]
+    other_params = [p for name, p in model.named_parameters()
+                    if "prefix_encoder" not in name and p.requires_grad]
+    groups = [{"params": other_params, "lr": args.lr}]
+    if prefix_params:
+        groups.append({"params": prefix_params, "lr": args.prefix_lr if args.prefix_lr is not None else args.lr})
+    opt = torch.optim.AdamW(groups, lr=args.lr, fused=True)
     warmup = max(1, args.steps // 12)
     schedule = torch.optim.lr_scheduler.LambdaLR(
         opt, lambda s: (1 + s) / warmup if s < warmup else
@@ -137,7 +166,9 @@ def main():
         "token_schema": "tamper_v1", "seed": args.seed, "batch": args.batch, "lr": args.lr,
         "steps": args.steps, "init": init_meta, "train_examples": len(train_rows),
         "validation_examples": len(val_rows), "output_format": args.output_format,
-        "lora_layers": args.lora_layers,
+        "lora_layers": args.lora_layers, "pre_seq_len": pre_seq_len, "lora_mlp": args.lora_mlp,
+        "prefix_lr": args.prefix_lr,
+        "prefix_init": str(args.prefix_path) if args.prefix_path else None,
         "train_sha256": hashlib.sha256((args.data_dir / "train.jsonl").read_bytes()).hexdigest(),
     }
     print({"train": len(train_rows), "validation": len(val_rows), "init": init_meta,
@@ -173,6 +204,7 @@ def main():
                 "validation_token_accuracy": valid_acc, "metadata": metadata,
                 "token_schema": "tamper_v1", "seed": args.seed, "init": init_meta,
                 "output_format": args.output_format, "lora_layers": args.lora_layers,
+                "pre_seq_len": pre_seq_len, "lora_mlp": args.lora_mlp,
             }
             temp = args.out.with_suffix(args.out.suffix + ".pending")
             torch.save(candidate, temp)

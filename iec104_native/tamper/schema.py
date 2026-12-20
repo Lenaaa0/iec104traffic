@@ -296,6 +296,61 @@ class TrajectoryExample:
         return inputs, labels
 
 
+    def full_new_values(self) -> list[dict]:
+        """Return one new-value pair for every baseline sample.
+
+        Samples outside the condition window keep their baseline value.  This
+        is the target of the full-trajectory ChatGLM2 field format: the model
+        emits an entire new target-channel trajectory rather than a sparse
+        edit list.
+        """
+        by_index = {int(item["idx"]): item["new_value"] for item in self.edits}
+        return [{"idx": int(sample["idx"]), "new_value": by_index.get(int(sample["idx"]), sample["value"])}
+                for sample in self.samples]
+
+    def full_target(self) -> list[int]:
+        """Full new target-channel trajectory token sequence.
+
+        Each group is [SAMPLE, index, sign, magnitude bytes...]; OUT_END closes
+        the trajectory.  The sample count is the one presented in the prompt.
+        """
+        tokens: list[int] = []
+        for item in self.full_new_values():
+            tokens.extend([SAMPLE, item["idx"],
+                           *value_tokens(item["new_value"], self.condition.type_id)])
+        tokens.append(OUT_END)
+        return tokens
+
+    def full_training_tensors(self) -> tuple[list[int], list[int]]:
+        prompt = self.prompt()
+        full = prompt + self.full_target()
+        inputs = full[:-1]
+        labels = [-100] * len(inputs)
+        for position in range(len(prompt) - 1, len(inputs)):
+            labels[position] = full[position + 1]
+        return inputs, labels
+
+
+    def full_marked_target(self) -> list[int]:
+        """Full target trajectory with an explicit SAMPLE/EDIT header per sample."""
+        changed = {int(item["idx"]) for item in self.edits}
+        tokens: list[int] = []
+        for item in self.full_new_values():
+            tokens.extend([EDIT if int(item["idx"]) in changed else SAMPLE, item["idx"],
+                           *value_tokens(item["new_value"], self.condition.type_id)])
+        tokens.append(OUT_END)
+        return tokens
+
+    def full_marked_training_tensors(self) -> tuple[list[int], list[int]]:
+        prompt = self.prompt()
+        full = prompt + self.full_marked_target()
+        inputs = full[:-1]
+        labels = [-100] * len(inputs)
+        for position in range(len(prompt) - 1, len(inputs)):
+            labels[position] = full[position + 1]
+        return inputs, labels
+
+
 def parse_edit_tokens(tokens: Sequence[int], condition: TamperCondition) -> list[dict]:
     """Decode tokens generated after OUT_BEGIN.
 
@@ -357,6 +412,49 @@ def parse_range_edit_tokens(tokens: Sequence[int], condition: TamperCondition) -
         position += width
         edits.append({"idx": index, "new_value": value})
     return edits
+
+
+def parse_full_trajectory_tokens(tokens: Sequence[int], condition: TamperCondition,
+                                sample_count: int) -> list[dict]:
+    """Parse a complete new target-channel trajectory.
+
+    Strict: exactly sample_count groups, in index order 0..sample_count-1, each
+    [SAMPLE, index, value tokens], then OUT_END, with no trailing tokens.
+    """
+    width = value_width(condition.type_id) + 1
+    expected = []
+    position = 0
+    for index in range(sample_count):
+        if position + 2 + width > len(tokens):
+            raise ConditionError("truncated full trajectory")
+        if tokens[position] != SAMPLE or tokens[position + 1] != index:
+            raise ConditionError("bad trajectory sample header")
+        value = decode_value(tokens[position + 2:position + 2 + width], condition.type_id)
+        expected.append({"idx": index, "new_value": value})
+        position += 2 + width
+    if position >= len(tokens) or tokens[position] != OUT_END or position != len(tokens) - 1:
+        raise ConditionError("full trajectory must end with OUT_END")
+    return expected
+
+
+def parse_full_marked_tokens(tokens: Sequence[int], condition: TamperCondition,
+                              sample_count: int) -> list[dict]:
+    """Parse a full trajectory with SAMPLE/EDIT group headers."""
+    width = value_width(condition.type_id) + 1
+    parsed = []
+    position = 0
+    for index in range(sample_count):
+        if position + 2 + width > len(tokens):
+            raise ConditionError("truncated marked trajectory")
+        header = tokens[position]
+        if header not in (SAMPLE, EDIT) or tokens[position + 1] != index:
+            raise ConditionError("bad marked-trajectory sample header")
+        value = decode_value(tokens[position + 2:position + 2 + width], condition.type_id)
+        parsed.append({"idx": index, "changed": header == EDIT, "new_value": value})
+        position += 2 + width
+    if position >= len(tokens) or tokens[position] != OUT_END or position != len(tokens) - 1:
+        raise ConditionError("marked trajectory must end with OUT_END")
+    return parsed
 
 
 def normalize_value(value: float, type_id: int) -> float | int:
