@@ -165,7 +165,7 @@ python -m iec104_native.tamper.score_text_field \
    - 文本 field 只训了 600/2315 步（<1 epoch），正例 exact 0。可从
      `text_field_v2/checkpoint-600` 继续训练；建议先到完整 epoch 并专门提高正例权重/重采样，验证集主要看正例 exact。
    - 目前未验证 HF 续训命令，接手时先用小步数验证 `--resume_from_checkpoint` 路径不会覆盖旧数据；或把 `model.safetensors` 转回 `pytorch_model.bin` 后用 `--ptuning_checkpoint`。
-2. **把时间定位拆成可学习子问题**：模型生成样本位置目前是最弱环节。可考虑把起止位置改成指针/分类头、或两个阶段（先选区间，再由模型生成值），仍必须由神经模型决策，不接受规则窗口映射。
+2. **把时间定位拆成可学习子问题**：模型生成样本位置目前是最弱环节。最终方案必须由 ChatGLM2 自己完成选点和值生成；不得使用外接时序头、指针头、分类头或规则窗口映射。可尝试 ChatGLM2 自身逐样本 0/1、mask、链式比较等生成式形式。
 3. **面对实际正常生成器分布**：当前 PCAP demo 来自 normal 生成器，而 field 训练数据来自真实事件轨迹。若最终一定要在生成 PCAP 上演示，应生成一批正常人轨迹并作为训练增广，单独验证域外表现。
 4. **不要提前做协议回填成功的声明**：任何最终结果必须走 `pcap_channel.py` 校验和重建，并用 TShark 检查；模型输出为空或非法时保留失败证据，不要静默修复。
 5. 仅当 field 正例在未见测试上稳定后，再做完整 600 条评估与正常/篡改双 PCAP 回放对比；当前 4.2%–6% exact 不能用于论文主结果。
@@ -177,6 +177,4 @@ python -m iec104_native.tamper.score_text_field \
 - 允许：token/协议编码、索引应用、校验和重建、JSON 解析、语法格式约束；语法约束和语义修复分开报告。
 - 旧权重/旧 normal-flood-portscan 行为保持不动，新的实验权重都在新路径。
 
-> **2026-12-21 追加实验**：基座 tokenizer 的参数 field 已有 format 0.99、未改值 0.99，但正例整条 exact 0；学习式时序头 test chunk exact 0.965，ChatGLM2 值模型在 oracle 选点下正例 exact 0.375；组合端到端仍因值模型输出长度失败，无可用 PCAP。详见 `HYBRID_FIELD.md`。
-
-> **2026-12-21 最新**：set 场景已端到端跑通（学习式时序头 + ChatGLM2 值生成）；`normal_tampered.pcap` 验证通过。add 值生成仍为 0。详见 `HYBRID_FIELD.md`。
+> **2026-12-21 撤回**：学习式时序头承担选点违反用户约束，相关代码、权重、demo PCAP 和报告已撤出最终分支；之前的 set-only “可用”结论作废，不再作为交付。
