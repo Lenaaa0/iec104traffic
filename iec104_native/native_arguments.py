@@ -31,7 +31,11 @@ ALLOWED_EXTENSIONS = ("csv", "json", "jsonl")
 
 @dataclass
 class NativeModelArguments(_BaseModelArguments):
-    """继承原 ``ModelArguments``（字段完全一致）。"""
+    """继承原 ``ModelArguments``，并增加 field 专用 LoRA 选项。"""
+
+    lora: bool = field(default=False)
+    lora_rank: int = field(default=8)
+    lora_alpha: int = field(default=16)
 
 
 @dataclass

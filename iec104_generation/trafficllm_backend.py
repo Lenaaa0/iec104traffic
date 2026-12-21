@@ -339,6 +339,8 @@ class ChatGLM2Backend(ModelBackend):
         device: str = "cuda",
         dtype: str = "float32",
         pre_seq_len: Optional[int] = 128,
+        field_lora: bool = False,
+        num_beams: int = 1,
         max_new_tokens: int = 512,
         do_sample: bool = False,
         temperature: float = 0.8,
@@ -350,6 +352,8 @@ class ChatGLM2Backend(ModelBackend):
         self.device = device
         self.dtype = dtype
         self.pre_seq_len = pre_seq_len
+        self.field_lora = field_lora
+        self.num_beams = num_beams
         self.max_new_tokens = max_new_tokens
         self.do_sample = do_sample
         self.temperature = temperature
@@ -407,6 +411,37 @@ class ChatGLM2Backend(ModelBackend):
         # 4) PEFT prefix 权重
         load_prefix_tuning_weights(model, self.peft_path)
 
+        # 4b) field 专用 LoRA（由 train_native --lora 生成）
+        if self.field_lora:
+            if not self.peft_path:
+                raise ValueError("field_lora requires an adapter directory")
+            import json as _json
+            from peft import LoraConfig, inject_adapter_in_model
+            cfg_path = Path(self.peft_path) / "field_lora.json"
+            if not cfg_path.exists():
+                raise FileNotFoundError(f"缺少 field_lora.json: {cfg_path}")
+            cfg = _json.loads(cfg_path.read_text())
+            inject_adapter_in_model(
+                LoraConfig(r=int(cfg["rank"]), lora_alpha=int(cfg["alpha"]),
+                           target_modules=list(cfg["target_modules"])),
+                model.transformer,
+            )
+            # The adapter checkpoint contains only trainable prefix/LoRA keys.
+            lora_file = Path(self.peft_path) / "pytorch_model.bin"
+            if not lora_file.exists():
+                lora_file = Path(self.peft_path) / "model.safetensors"
+            if lora_file.suffix == ".safetensors":
+                from safetensors.torch import load_file
+                state = load_file(str(lora_file), device="cpu")
+            else:
+                state = torch.load(str(lora_file), map_location="cpu")
+            lora_state = {k: v for k, v in state.items() if ".lora_" in k}
+            if not lora_state:
+                raise ValueError(f"adapter has no LoRA weights: {lora_file}")
+            missing, unexpected = model.load_state_dict(lora_state, strict=False)
+            if unexpected:
+                raise ValueError(f"unexpected LoRA keys: {list(unexpected)[:3]}")
+
         # 5) 精度与设备
         dtype = self._torch_dtype()
         model = model.to(dtype=dtype)
@@ -421,6 +456,29 @@ class ChatGLM2Backend(ModelBackend):
         self._model = model.eval()
 
     # -- 推理 -----------------------------------------------------------
+
+    def generate_candidates(self, prompt: str, num_return_sequences: int = 1) -> List[str]:
+        """返回多个 beam 候选；只改变解码，不修改模型输出。"""
+        import torch
+        self._load()
+        assert self._model is not None and self._tokenizer is not None
+        inputs = self._model.build_inputs(self._tokenizer, prompt, history=[])
+        prompt_tokens = int(inputs["input_ids"].shape[1])
+        params = {
+            "max_new_tokens": self.max_new_tokens,
+            "num_beams": max(self.num_beams, num_return_sequences),
+            "num_return_sequences": num_return_sequences,
+            "do_sample": False,
+            "top_p": 1.0,
+            "temperature": 1.0,
+        }
+        with torch.inference_mode():
+            outputs = self._model.generate(**inputs, **params)
+        results = []
+        for row in outputs:
+            decoded = self._tokenizer.decode(row[prompt_tokens:], skip_special_tokens=True)
+            results.append(self._model.process_response(decoded))
+        return results
 
     def generate(self, prompt: str) -> str:
         """执行真实模型推理，返回**未经任何清洗**的原始输出文本。"""
@@ -449,7 +507,7 @@ class ChatGLM2Backend(ModelBackend):
 
         params: Dict[str, Any] = {
             "max_new_tokens": self.max_new_tokens,
-            "num_beams": 1,
+            "num_beams": self.num_beams,
             "do_sample": self.do_sample,
             "top_p": self.top_p if self.do_sample else 1.0,
             "temperature": self.temperature if self.do_sample else 1.0,

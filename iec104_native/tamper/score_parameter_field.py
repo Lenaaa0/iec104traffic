@@ -49,6 +49,8 @@ def main():
     parser.add_argument("--model-path", type=Path, default=ROOT / "models/chatglm2/chatglm2-6b")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--max-new-tokens", type=int, default=128)
+    parser.add_argument("--field-lora", action="store_true")
+    parser.add_argument("--num-beams", type=int, default=1)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--details", type=Path)
     args = parser.parse_args()
@@ -58,7 +60,9 @@ def main():
         cases = cases[:args.limit]
     from iec104_generation.trafficllm_backend import ChatGLM2Backend
     backend = ChatGLM2Backend(str(args.model_path), str(args.adapter), pre_seq_len=128,
-                              device="cuda", dtype="float16", max_new_tokens=args.max_new_tokens)
+                              field_lora=args.field_lora,
+                              device="cuda", dtype="float16", num_beams=args.num_beams,
+                              max_new_tokens=args.max_new_tokens)
     rows = []
     then = time.monotonic()
     for i, case in enumerate(cases, 1):

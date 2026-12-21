@@ -1,0 +1,27 @@
+{
+  "adapter": "iec104_native/output/tamper_v1/parameter_field_selected_v1",
+  "cases": "/root/autodl-tmp/users/zln/workspace/trafficLLM/datasets/tamper_iec104_v1/parameter_field_selected_12/test.jsonl",
+  "n": 100,
+  "overall": {
+    "n": 100,
+    "format_valid": 0.9,
+    "exact": 0.6,
+    "value_exact": 0.6,
+    "positive_exact": 0.6
+  },
+  "positive": {
+    "n": 64,
+    "format_valid": 0.84375,
+    "exact": 0.375,
+    "value_exact": 0.375,
+    "positive_exact": 0.375
+  },
+  "negative": {
+    "n": 36,
+    "format_valid": 1.0,
+    "exact": 1.0,
+    "value_exact": 1.0,
+    "positive_exact": 1.0
+  },
+  "elapsed_s": 50.402855426073074
+}

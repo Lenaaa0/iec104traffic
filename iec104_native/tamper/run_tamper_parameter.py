@@ -49,6 +49,7 @@ def main():
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--report", type=Path)
     parser.add_argument("--max-new-tokens", type=int, default=128)
+    parser.add_argument("--field-lora", action="store_true")
     args = parser.parse_args()
     if bool(args.instruction) == bool(args.condition_json):
         parser.error("pass exactly one of --instruction or --condition-json")
@@ -65,6 +66,7 @@ def main():
     chunk_list = chunks(occurrences, 12)
     from iec104_generation.trafficllm_backend import ChatGLM2Backend
     backend = ChatGLM2Backend(str(args.model_path), str(args.field_adapter), pre_seq_len=128,
+                              field_lora=args.field_lora,
                               device="cuda", dtype="float16", max_new_tokens=args.max_new_tokens)
     edits = []
     chunk_reports = []

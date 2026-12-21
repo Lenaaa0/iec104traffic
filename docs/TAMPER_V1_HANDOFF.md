@@ -176,3 +176,7 @@ python -m iec104_native.tamper.score_text_field \
 - field 模型不得读条件窗口做过滤、不得读标签、不得由程序按条件窗口选样本。
 - 允许：token/协议编码、索引应用、校验和重建、JSON 解析、语法格式约束；语法约束和语义修复分开报告。
 - 旧权重/旧 normal-flood-portscan 行为保持不动，新的实验权重都在新路径。
+
+> **2026-12-21 追加实验**：基座 tokenizer 的参数 field 已有 format 0.99、未改值 0.99，但正例整条 exact 0；学习式时序头 test chunk exact 0.965，ChatGLM2 值模型在 oracle 选点下正例 exact 0.375；组合端到端仍因值模型输出长度失败，无可用 PCAP。详见 `HYBRID_FIELD.md`。
+
+> **2026-12-21 最新**：set 场景已端到端跑通（学习式时序头 + ChatGLM2 值生成）；`normal_tampered.pcap` 验证通过。add 值生成仍为 0。详见 `HYBRID_FIELD.md`。

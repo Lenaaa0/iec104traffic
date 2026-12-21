@@ -192,6 +192,40 @@ def main() -> int:
 
     # 生成兼容垫片（类级别），必须在模型实例化之后调用。
     patch_chatglm_generation(type(model))
+    # ---- 可选：field 专用 LoRA -------------------------------------------
+    # 该路径只用于 tamper field 实验，默认关闭，不影响原 native 训练。
+    field_lora_targets = []
+    if model_args.lora:
+        if model_args.pre_seq_len is None:
+            raise ValueError("--lora requires --pre_seq_len for frozen-base field training")
+        from peft import LoraConfig, inject_adapter_in_model
+        layers = model.transformer.num_layers
+        field_lora_targets = []
+        for layer in range(layers):
+            field_lora_targets.extend([
+                f"encoder.layers.{layer}.self_attention.query_key_value",
+                f"encoder.layers.{layer}.self_attention.dense",
+                f"encoder.layers.{layer}.mlp.dense_h_to_4h",
+                f"encoder.layers.{layer}.mlp.dense_4h_to_h",
+            ])
+        model.transformer.requires_grad_(False)
+        inject_adapter_in_model(
+            LoraConfig(r=model_args.lora_rank, lora_alpha=model_args.lora_alpha,
+                       target_modules=field_lora_targets),
+            model.transformer,
+        )
+        if getattr(model.transformer, "prefix_encoder", None) is not None:
+            model.transformer.prefix_encoder.requires_grad_(True)
+        lora_dir = Path(training_args.output_dir)
+        lora_dir.mkdir(parents=True, exist_ok=True)
+        (lora_dir / "field_lora.json").write_text(json.dumps({
+            "enabled": True, "rank": model_args.lora_rank,
+            "alpha": model_args.lora_alpha, "target_modules": field_lora_targets,
+        }, ensure_ascii=False, indent=2) + "\n")
+        trainables = sum(p.numel() for p in model.parameters() if p.requires_grad)
+        logger.info("field LoRA enabled: rank=%s trainable=%s", model_args.lora_rank, trainables)
+        print(f"field LoRA enabled: rank={model_args.lora_rank} trainable={trainables}", flush=True)
+
 
     if model_args.quantization_bit is not None:
         model = model.quantize(model_args.quantization_bit)
@@ -200,6 +234,20 @@ def main() -> int:
         model.transformer.prefix_encoder.float()
     else:
         model = model.float()
+    if model_args.pre_seq_len is not None:
+        model = model.half()
+        model.transformer.prefix_encoder.float()
+    else:
+        model = model.float()
+    if model_args.lora:
+        # GradScaler cannot unscale FP16 gradients.  Keep only the trainable
+        # prefix/LoRA parameters in fp32 while the frozen base remains fp16.
+        converted = 0
+        for name, param in model.named_parameters():
+            if ".lora_" in name and param.requires_grad:
+                param.data = param.data.float()
+                converted += 1
+        logger.info("field LoRA parameters kept in fp32: %s", converted)
 
     # ---- 预处理 -----------------------------------------------------------
     prompt_column = data_args.prompt_column or "instruction"
