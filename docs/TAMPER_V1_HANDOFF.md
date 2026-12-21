@@ -178,3 +178,5 @@ python -m iec104_native.tamper.score_text_field \
 - 旧权重/旧 normal-flood-portscan 行为保持不动，新的实验权重都在新路径。
 
 > **2026-12-21 撤回**：学习式时序头承担选点违反用户约束，相关代码、权重、demo PCAP 和报告已撤出最终分支；之前的 set-only “可用”结论作废，不再作为交付。
+
+> **2026-12-21 纯 ChatGLM2 选点**：时序头相关代码/权重/PCAP 已删除。改为 ChatGLM2 逐样本 0/1 选点，100 chunk exact 0.30，sample acc 0.759，P/R 0.427/0.164；仍不可用。set-only PCAP 作废。详见 `PURE_SELECTION.md`。
