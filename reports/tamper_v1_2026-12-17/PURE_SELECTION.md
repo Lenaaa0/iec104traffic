@@ -63,3 +63,23 @@ PCAP 端到端（normal-26121）：
 4. PCAP 重建
 
 **没有任何时序头/指针/确定性规则。** 这是纯 ChatGLM2 的可用结果。
+
+## 2026-12-21 最优版
+
+最终推荐（均为 ChatGLM2，无时序头/指针/规则）：
+
+- 选点：`selection_boundary_v1`（边界样本重点训练）
+  - 100 chunk exact **1.0000**
+- set 值：`value_minimal_v1`
+  - set 测试 **1.0000**
+- add 值：`value_add_scale_v2`
+  - add 逐样本 exact **0.9081**
+- 组合完整轨迹（100 chunk）：
+  - overall **0.9300**
+  - set **1.0000**
+  - add **0.8750**
+  - selection **1.0000**
+
+端到端：
+- set PCAP：6 个目标全为 1234，checksum 0；
+- add PCAP：6 个目标为 210.5/209.5/210.5/209.5/211.5/212.5，checksum 0。

@@ -19,13 +19,14 @@ import torch
 
 from .build_selection_minimal_dataset import prompt_text as selection_prompt
 from .build_value_minimal_dataset import prompt_text as value_prompt
+from .build_value_add_dataset import prompt_text as add_prompt
 from .pcap_channel import chunks, load_capture, target_samples, write_patched_capture
 from .run_tamper import _validate_output, read_condition_from_instruction
 from .schema import normalize_value, validate_condition
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INSTRUCTION = ROOT / "iec104_native/output/tamper_v1/instruction_unified_v4"
-DEFAULT_SELECTOR = ROOT / "iec104_native/output/tamper_v1/selection_minimal_v1"
+DEFAULT_SELECTOR = ROOT / "iec104_native/output/tamper_v1/selection_boundary_v1"
 DEFAULT_VALUE = ROOT / "iec104_native/output/tamper_v1/value_minimal_v1"
 
 
@@ -56,6 +57,7 @@ def main():
     parser.add_argument("--instruction-adapter", type=Path, default=DEFAULT_INSTRUCTION)
     parser.add_argument("--selector-adapter", type=Path, default=DEFAULT_SELECTOR)
     parser.add_argument("--value-adapter", type=Path, default=DEFAULT_VALUE)
+    parser.add_argument("--add-adapter", type=Path, default=ROOT / "iec104_native/output/tamper_v1/value_add_scale_v2")
     parser.add_argument("--model-path", type=Path, default=ROOT / "models/chatglm2/chatglm2-6b")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--report", type=Path)
@@ -89,7 +91,8 @@ def main():
                                 "selected": [i for i, label in enumerate(labels) if label == 1]})
     del selector
     gc.collect(); torch.cuda.empty_cache()
-    value_backend = ChatGLM2Backend(str(args.model_path), str(args.value_adapter), pre_seq_len=128,
+    value_adapter = args.add_adapter if condition.op == "add" else args.value_adapter
+    value_backend = ChatGLM2Backend(str(args.model_path), str(value_adapter), pre_seq_len=128,
                                     device="cuda", dtype="float16", max_new_tokens=16)
     edits, chunk_reports = [], []
     for ci, (occurrence_chunk, selection) in enumerate(zip(chunk_list, chunk_selection)):
@@ -97,7 +100,9 @@ def main():
                  for i, occ in enumerate(occurrence_chunk)]
         values, raws = [], []
         for idx in selection["selected"]:
-            raw = value_backend.generate(value_prompt(raw_condition, local[idx]["value"], idx)).strip()
+            prompt = (add_prompt(raw_condition, local[idx]["value"]) if condition.op == "add"
+                      else value_prompt(raw_condition, local[idx]["value"], idx))
+            raw = value_backend.generate(prompt).strip()
             value = parse_number(raw)
             if value is None:
                 raise ValueError(f"value model emitted no number for chunk {ci} idx {idx}: {raw!r}")
@@ -120,7 +125,7 @@ def main():
         "tampered": str(args.out.resolve()), "normal_sha256": normal_hash,
         "tampered_sha256": hashlib.sha256(args.out.read_bytes()).hexdigest(),
         "first_i_epoch": str(first_i), "target_occurrences": len(occurrences),
-        "selector_adapter": str(args.selector_adapter), "value_adapter": str(args.value_adapter),
+        "selector_adapter": str(args.selector_adapter), "value_adapter": str(value_adapter),
         "chunk_outputs": chunk_reports, "edits": edits, "validation": validation,
     }
     report_path = args.report or args.out.with_suffix(".report.json")

@@ -1,0 +1,17 @@
+{
+  "overall": {
+    "n": 100,
+    "exact": 0.93,
+    "selection_exact": 1.0
+  },
+  "set": {
+    "n": 44,
+    "exact": 1.0,
+    "selection_exact": 1.0
+  },
+  "add": {
+    "n": 56,
+    "exact": 0.875,
+    "selection_exact": 1.0
+  }
+}

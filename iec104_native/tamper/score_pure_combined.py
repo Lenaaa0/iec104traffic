@@ -12,6 +12,7 @@ import torch
 
 from .build_selection_minimal_dataset import prompt_text as selection_prompt
 from .build_value_minimal_dataset import prompt_text as value_prompt
+from .build_value_add_dataset import prompt_text as add_prompt
 from .score_selection_binary import parse_label
 from .score_value_minimal import parse_number
 
@@ -22,8 +23,9 @@ CASES = ROOT / "datasets/tamper_iec104_v1/parameter_field_12/test.jsonl"
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cases", type=Path, default=CASES)
-    parser.add_argument("--selector-adapter", type=Path, default=ROOT / "iec104_native/output/tamper_v1/selection_minimal_v1")
+    parser.add_argument("--selector-adapter", type=Path, default=ROOT / "iec104_native/output/tamper_v1/selection_boundary_v1")
     parser.add_argument("--value-adapter", type=Path, default=ROOT / "iec104_native/output/tamper_v1/value_minimal_v1")
+    parser.add_argument("--add-adapter", type=Path, default=ROOT / "iec104_native/output/tamper_v1/value_add_scale_v2")
     parser.add_argument("--limit", type=int, default=100)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--details", type=Path)
@@ -40,18 +42,31 @@ def main():
             selection.append(parse_label(raw))
         selected_by_case.append([i for i, label in enumerate(selection) if label == 1])
     del selector; gc.collect(); torch.cuda.empty_cache()
-    values_backend = ChatGLM2Backend(str(ROOT / "models/chatglm2/chatglm2-6b"), str(args.value_adapter),
-                                     pre_seq_len=128, device="cuda", dtype="float16", max_new_tokens=16)
     rows = []
+    predicted_by_id = {}
+    for op, adapter in (("set", args.value_adapter), ("add", args.add_adapter)):
+        selected_cases = [(case, selected) for case, selected in zip(cases, selected_by_case)
+                          if case["condition"]["op"] == op]
+        if not selected_cases:
+            continue
+        values_backend = ChatGLM2Backend(str(ROOT / "models/chatglm2/chatglm2-6b"), str(adapter),
+                                         pre_seq_len=128, device="cuda", dtype="float16", max_new_tokens=16)
+        for case, selected in selected_cases:
+            base = [s["value"] for s in case["baseline"]]
+            predicted = list(base)
+            for i in selected:
+                prompt = (add_prompt(case["condition"], base[i]) if op == "add"
+                          else value_prompt(case["condition"], base[i], i))
+                raw = values_backend.generate(prompt)
+                value = parse_number(raw)
+                if value is None:
+                    raise ValueError(f"no value for {case['id']} idx {i}: {raw!r}")
+                predicted[i] = value
+            predicted_by_id[case["id"]] = predicted
+        del values_backend; gc.collect(); torch.cuda.empty_cache()
     for case, selected in zip(cases, selected_by_case):
         base = [s["value"] for s in case["baseline"]]
-        predicted = list(base)
-        for i in selected:
-            raw = values_backend.generate(value_prompt(case["condition"], base[i], i))
-            value = parse_number(raw)
-            if value is None:
-                raise ValueError(f"no value for {case['id']} idx {i}: {raw!r}")
-            predicted[i] = value
+        predicted = predicted_by_id[case["id"]]
         expected = case["expected_values"]
         exact = len(predicted) == len(expected) and all(
             math.isclose(float(a), float(b), rel_tol=0.0, abs_tol=1e-6) for a, b in zip(predicted, expected))
