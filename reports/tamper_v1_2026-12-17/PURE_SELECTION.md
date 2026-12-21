@@ -33,3 +33,33 @@
 
 因此现在没有合规的可用结果：时序头方案已删除，纯 ChatGLM2 选点 0.30。不能把之前 set 的
 PCAP 当交付。
+
+## 2026-12-21 突破：最小化逐样本格式后纯 ChatGLM2 可用
+
+把选点改为只给 condition + 单个样本（不塞整条轨迹）后，ChatGLM2 自己逐样本生成 0/1：
+
+- 100 chunk 选点 exact：**0.9900**
+- sample accuracy：0.9989
+- precision / recall：0.9953 / 1.0000
+
+把值生成也拆成逐样本：`OP + BASE + TARGET_VALUE + TYPE -> 数值`，仍由 ChatGLM2 生成：
+
+- value_minimal test 300：overall **0.9033**，set **1.0000**，add **0.7929**
+
+两条纯 ChatGLM2 链路组合（无时序头、无指针、无规则）：
+
+- 100 chunk 完整轨迹 exact：**0.8700**
+- set：0.9773
+- add：0.7857
+
+PCAP 端到端（normal-26121）：
+- set 1234：选点 40–45 全对，6 个值全为 1234，checksums 0；
+- add 200：选点 40–45 全对，6 个值为 210.5/209.5/210.5/209.5/211.5/212.5，checksums 0。
+
+架构现在是：
+1. ChatGLM2 指令模型 -> condition
+2. ChatGLM2 选点模型 -> 每个样本 0/1
+3. ChatGLM2 值模型 -> 每个被选样本的新值
+4. PCAP 重建
+
+**没有任何时序头/指针/确定性规则。** 这是纯 ChatGLM2 的可用结果。

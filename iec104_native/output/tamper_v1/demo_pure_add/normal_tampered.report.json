@@ -1,0 +1,498 @@
+{
+  "instruction": "在 1000 到 1400 毫秒，把 CA=302、TypeID=36、IOA=50301 的遥测值突增 200。",
+  "instruction_raw": "{\"type\":\"tamper\",\"op\":\"add\",\"ca\":302,\"type_id\":36,\"ioa\":50301,\"start_ms\":1000,\"end_ms\":1400,\"value\":200}",
+  "condition": {
+    "type": "tamper",
+    "op": "add",
+    "ca": 302,
+    "type_id": 36,
+    "ioa": 50301,
+    "start_ms": 1000,
+    "end_ms": 1400,
+    "value": 200
+  },
+  "normal": "/root/autodl-tmp/users/zln/workspace/trafficLLM/reports/quality_audit_2026-12-12/captures/normal-26121.pcap",
+  "tampered": "/root/autodl-tmp/users/zln/workspace/trafficLLM/iec104_native/output/tamper_v1/demo_pure_add/normal_tampered.pcap",
+  "normal_sha256": "5a22e4f5cbcc9feab791f363110f4a24a7e0e467fc9bc1a845699e6a3376905f",
+  "tampered_sha256": "cb4a808c9ee967b633632c2b4f2309b982f824938fba8138f5578a38c3ed1e70",
+  "first_i_epoch": "1700000000.005905",
+  "target_occurrences": 216,
+  "selector_adapter": "iec104_native/output/tamper_v1/selection_minimal_v1",
+  "value_adapter": "iec104_native/output/tamper_v1/value_minimal_v1",
+  "chunk_outputs": [
+    {
+      "chunk_index": 0,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 1,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 2,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 3,
+      "chunk_size": 12,
+      "selected": [
+        4,
+        5,
+        6,
+        7,
+        8,
+        9
+      ],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "1",
+        "1",
+        "1",
+        "1",
+        "1",
+        "1",
+        "0",
+        "0"
+      ],
+      "values": [
+        210.5,
+        209.5,
+        210.5,
+        209.5,
+        211.5,
+        212.5
+      ],
+      "value_raw": [
+        "210.5",
+        "209.5",
+        "210.5",
+        "209.5",
+        "211.5",
+        "212.5"
+      ],
+      "edits": [
+        {
+          "idx": 40,
+          "value": 210.5
+        },
+        {
+          "idx": 41,
+          "value": 209.5
+        },
+        {
+          "idx": 42,
+          "value": 210.5
+        },
+        {
+          "idx": 43,
+          "value": 209.5
+        },
+        {
+          "idx": 44,
+          "value": 211.5
+        },
+        {
+          "idx": 45,
+          "value": 212.5
+        }
+      ]
+    },
+    {
+      "chunk_index": 4,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 5,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 6,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 7,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 8,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 9,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 10,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 11,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 12,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 13,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 14,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 15,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 16,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 17,
+      "chunk_size": 12,
+      "selected": [],
+      "selection_raw": [
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0",
+        "0"
+      ],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    }
+  ],
+  "edits": [
+    {
+      "idx": 40,
+      "value": 210.5
+    },
+    {
+      "idx": 41,
+      "value": 209.5
+    },
+    {
+      "idx": 42,
+      "value": 210.5
+    },
+    {
+      "idx": 43,
+      "value": 209.5
+    },
+    {
+      "idx": 44,
+      "value": 211.5
+    },
+    {
+      "idx": 45,
+      "value": 212.5
+    }
+  ],
+  "validation": {
+    "packet_count": 1000,
+    "checksum_errors": 0,
+    "target_occurrences": 216,
+    "applied_edits": 6
+  }
+}
