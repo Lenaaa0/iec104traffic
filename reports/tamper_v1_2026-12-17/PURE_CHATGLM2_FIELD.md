@@ -66,3 +66,28 @@
    token accuracy。
 3. 继续扩大正常正常轨迹条件数据；若仍不能学到精确时间定位与加法，则需要用户决定
    是否放宽“field 必须全由 ChatGLM2 完成”的约束。不能自行退回指针/手写规则。
+
+## 2026-12-21 追加：基座 tokenizer 的参数 field
+
+尝试把 field 改用 ChatGLM2 基座 tokenizer/embedding：输入是已经解析好的结构化条件参数
+（CONDITION JSON）和 12 个正常采样（TRAJECTORY），输出整条 12 点新值 JSON 列表
+（RESPONSE）。没有自然语言用户指令，没有指针头、数值头或规则；条件仍来自指令模型，
+轨迹仍由 ChatGLM2 生成。
+
+- 数据：`parameter_field_12`，train/val/test 9260/541/831；source max 263，target max 111。
+- 从指令模型 v4 prefix 初始化，继续训练 800 步。
+- v1 100 条：格式 0.82，序列 exact 0.31，sample exact 0.638，改动值 exact 0.33，
+  未改值 exact 0.797，选点 P/R 0.325/0.320，正例整条 exact 0。
+- v2 checkpoint-800（再训练 800 步，总约 1600 步）：格式 0.93，序列 exact 0.33，
+  sample exact 0.708，改动值 0.34，未改值 0.919，P/R 0.34/0.335，正例 0。
+- v3 checkpoint-800（再训练，总约 2400 步）：格式 **0.99**，序列 exact **0.36**，
+  sample exact **0.763**，改动值 0.36，**未改值 0.99**，P/R 0.37/0.365，正例 0。
+- 结论：基座 tokenizer 明显改善了格式和“保持正常值”的能力，但没有解决时间选点与改动值。
+  模型仍基本复制正常轨迹。
+
+端到端用 v3 checkpoint 在 `normal-26121.pcap` 上尝试时，field 在某一片段输出的 JSON
+不是 12 个值，pipeline 直接报错，没有生成可用 PCAP。没有用规则补齐/截断，因为那会
+修复模型输出。
+
+当前纯 ChatGLM2 field 的最好结果仍不能满足“正例整条轨迹正确”。没有把此前学习式指针
+的 93.7% 选点结果拿来交付，也没有用它替代本路线。
