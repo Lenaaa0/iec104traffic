@@ -184,3 +184,5 @@ python -m iec104_native.tamper.score_text_field \
 > **2026-12-21 纯 ChatGLM2 可用结果**：最小化逐样本格式后，选点 chunk exact 0.99、值模型 overall 0.903（set 1.0/add 0.793）、组合轨迹 exact 0.87（set 0.977/add 0.786）。set/add PCAP 均验证通过；无时序头/指针/规则。详见 `PURE_SELECTION.md`。
 
 > **2026-12-21 最优纯 ChatGLM2**：选点 100%（边界版）、set 100%、add 87.5%（逐样本 90.8%）、整体 93%（100 chunk）。最终端到端 PCAP 已用 `selection_boundary_v1` + `value_minimal_v1`（set）/`value_add_scale_v2`（add）重新生成并验证。
+
+> **2026-12-21 去预计算+单权重**：选点 prompt 已去掉程序预计算的 t_minus_start/end_minus_t；raw 选点 88%/shared 89% chunk exact（之前带特征是 100%）。单权重 `field_multitask_v1`：select 89%、set 100%、add 89.74%（separate 90.81%）。详见 `PURE_MULTITASK.md`。

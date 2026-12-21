@@ -1,0 +1,365 @@
+{
+  "instruction": "在 1000 到 1400 毫秒，把 CA=302、TypeID=36、IOA=50301 的遥测值设置为 1234。",
+  "instruction_raw": "{\"type\":\"tamper\",\"op\":\"set\",\"ca\":302,\"type_id\":36,\"ioa\":50301,\"start_ms\":1000,\"end_ms\":1400,\"value\":1234}",
+  "condition": {
+    "type": "tamper",
+    "op": "set",
+    "ca": 302,
+    "type_id": 36,
+    "ioa": 50301,
+    "start_ms": 1000,
+    "end_ms": 1400,
+    "value": 1234
+  },
+  "normal": "/root/autodl-tmp/users/zln/workspace/trafficLLM/reports/tamper_v1_2026-12-17/live_demo_20261221/normal.pcap",
+  "tampered": "/root/autodl-tmp/users/zln/workspace/trafficLLM/reports/tamper_v1_2026-12-17/live_demo_20261221/tampered_shared_set.pcap",
+  "normal_sha256": "4c89149afc4da488fb456da7cc844bb815d033824b6e4dd4e8e79f14c71bf999",
+  "tampered_sha256": "c7d0c46559bd53ceaf53308c2e737d9697bae351a5b4da578edda0ecb530564d",
+  "shared_adapter": "/root/autodl-tmp/users/zln/workspace/trafficLLM/iec104_native/output/tamper_v1/field_multitask_v1",
+  "chunk_outputs": [
+    {
+      "chunk_index": 0,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 1,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 2,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 3,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 4,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 5,
+      "selected": [
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "values": [
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0
+      ],
+      "value_raw": [
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234"
+      ],
+      "edits": [
+        {
+          "idx": 65,
+          "value": 1234.0
+        },
+        {
+          "idx": 66,
+          "value": 1234.0
+        },
+        {
+          "idx": 67,
+          "value": 1234.0
+        },
+        {
+          "idx": 68,
+          "value": 1234.0
+        },
+        {
+          "idx": 69,
+          "value": 1234.0
+        },
+        {
+          "idx": 70,
+          "value": 1234.0
+        },
+        {
+          "idx": 71,
+          "value": 1234.0
+        }
+      ]
+    },
+    {
+      "chunk_index": 6,
+      "selected": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "values": [
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0,
+        1234.0
+      ],
+      "value_raw": [
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234",
+        "1234"
+      ],
+      "edits": [
+        {
+          "idx": 72,
+          "value": 1234.0
+        },
+        {
+          "idx": 73,
+          "value": 1234.0
+        },
+        {
+          "idx": 74,
+          "value": 1234.0
+        },
+        {
+          "idx": 75,
+          "value": 1234.0
+        },
+        {
+          "idx": 76,
+          "value": 1234.0
+        },
+        {
+          "idx": 77,
+          "value": 1234.0
+        },
+        {
+          "idx": 78,
+          "value": 1234.0
+        },
+        {
+          "idx": 79,
+          "value": 1234.0
+        },
+        {
+          "idx": 80,
+          "value": 1234.0
+        },
+        {
+          "idx": 81,
+          "value": 1234.0
+        },
+        {
+          "idx": 82,
+          "value": 1234.0
+        },
+        {
+          "idx": 83,
+          "value": 1234.0
+        }
+      ]
+    },
+    {
+      "chunk_index": 7,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 8,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 9,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 10,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 11,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 12,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 13,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 14,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 15,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    },
+    {
+      "chunk_index": 16,
+      "selected": [],
+      "values": [],
+      "value_raw": [],
+      "edits": []
+    }
+  ],
+  "edits": [
+    {
+      "idx": 65,
+      "value": 1234.0
+    },
+    {
+      "idx": 66,
+      "value": 1234.0
+    },
+    {
+      "idx": 67,
+      "value": 1234.0
+    },
+    {
+      "idx": 68,
+      "value": 1234.0
+    },
+    {
+      "idx": 69,
+      "value": 1234.0
+    },
+    {
+      "idx": 70,
+      "value": 1234.0
+    },
+    {
+      "idx": 71,
+      "value": 1234.0
+    },
+    {
+      "idx": 72,
+      "value": 1234.0
+    },
+    {
+      "idx": 73,
+      "value": 1234.0
+    },
+    {
+      "idx": 74,
+      "value": 1234.0
+    },
+    {
+      "idx": 75,
+      "value": 1234.0
+    },
+    {
+      "idx": 76,
+      "value": 1234.0
+    },
+    {
+      "idx": 77,
+      "value": 1234.0
+    },
+    {
+      "idx": 78,
+      "value": 1234.0
+    },
+    {
+      "idx": 79,
+      "value": 1234.0
+    },
+    {
+      "idx": 80,
+      "value": 1234.0
+    },
+    {
+      "idx": 81,
+      "value": 1234.0
+    },
+    {
+      "idx": 82,
+      "value": 1234.0
+    },
+    {
+      "idx": 83,
+      "value": 1234.0
+    }
+  ],
+  "validation": {
+    "packet_count": 1000,
+    "checksum_errors": 0,
+    "target_occurrences": 199,
+    "applied_edits": 19
+  }
+}

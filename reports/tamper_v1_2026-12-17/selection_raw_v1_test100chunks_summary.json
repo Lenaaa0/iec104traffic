@@ -1,0 +1,9 @@
+{
+  "n_chunks": 100,
+  "n_examples": 934,
+  "chunk_exact": 0.88,
+  "sample_accuracy": 0.9796573875802997,
+  "precision": 0.9217391304347826,
+  "recall": 0.9953051643192489,
+  "adapter": "iec104_native/output/tamper_v1/selection_raw_v1"
+}
