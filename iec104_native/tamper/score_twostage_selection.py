@@ -23,6 +23,7 @@ def main():
     ap.add_argument("--limit-conditions", type=int, default=20)
     ap.add_argument("--with-values", action="store_true")
     ap.add_argument("--task-tokens", action="store_true")
+    ap.add_argument("--batch-size", type=int, default=16)
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     groups = defaultdict(list)
@@ -36,25 +37,29 @@ def main():
     results = []
     for ci, cid in enumerate(cids, 1):
         items = groups[cid]; cond = items[0]["condition"]
-        target_rows = []
+        target_prompts = []
         for r in items:
             target_input = target_prompt(cond, {"idx": r["sample_idx"], "ca": r["sample_ca"],
                                                 "type_id": r["sample_type"], "ioa": r["sample_ioa"],
                                                 "t_ms": r["sample_t_ms"], "value": r["sample_value"]})
             if args.task_tokens: target_input = "TASK target\n" + target_input
-            raw = backend.generate(target_input)
-            if parse_label(raw) == 1:
-                target_rows.append(r)
+            target_prompts.append(target_input)
+        target_raws = backend.generate_batch(target_prompts, batch_size=args.batch_size)
+        target_rows = [r for r, raw in zip(items, target_raws) if parse_label(raw) == 1]
         target_all = [r for r in items if (r["sample_ca"], r["sample_type"], r["sample_ioa"]) ==
                       (cond["ca"], cond["type_id"], cond["ioa"])]
         local_by_global = {r["sample_idx"]: i for i, r in enumerate(target_all)}
         selected = []
+        time_prompts = []
+        time_meta = []
         for r in target_rows:
             local_idx = local_by_global.get(r["sample_idx"])
             if local_idx is None: continue
             time_input = time_prompt(cond, {"idx": local_idx, "t_ms": r["sample_t_ms"]})
             if args.task_tokens: time_input = "TASK time\n" + time_input
-            raw = backend.generate(time_input)
+            time_prompts.append(time_input); time_meta.append((r, local_idx))
+        time_raws = backend.generate_batch(time_prompts, batch_size=args.batch_size)
+        for (r, local_idx), raw in zip(time_meta, time_raws):
             if parse_label(raw) == 1:
                 selected.append({**r, "local_idx": local_idx})
         target_all = [r for r in items if (r["sample_ca"], r["sample_type"], r["sample_ioa"]) ==
@@ -67,12 +72,16 @@ def main():
         value_ok = None
         if args.with_values:
             pred = {}
+            value_prompts = []
             for r in selected:
                 prompt = (add_prompt(cond, r["sample_value"]) if cond["op"] == "add"
                           else set_prompt(cond, r["sample_value"], r["local_idx"]))
                 if args.task_tokens:
                     prompt = ("TASK add\n" if cond["op"] == "add" else "TASK set\n") + prompt
-                val = parse_number(backend.generate(prompt))
+                value_prompts.append(prompt)
+            value_raws = backend.generate_batch(value_prompts, batch_size=args.batch_size)
+            for r, raw in zip(selected, value_raws):
+                val = parse_number(raw)
                 if val is not None: pred[r["sample_idx"]] = val
             value_ok = True
             for r in true:

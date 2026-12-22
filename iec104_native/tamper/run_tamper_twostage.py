@@ -89,7 +89,7 @@ def main():
                             device="cuda", dtype="float16", max_new_tokens=16)
     target_samples_list, selected, reports = [], [], []
     for s in samples:
-        raw_label = model.generate(target_prompt(raw, s)).strip()
+        raw_label = model.generate("TASK target\n" + target_prompt(raw, s)).strip()
         if parse_label(raw_label) == 1:
             target_samples_list.append(s)
     target_all = [s for s in samples if (s["ca"], s["type_id"], s["ioa"]) ==
@@ -98,13 +98,14 @@ def main():
     for s in target_samples_list:
         local_idx = local_by_global.get(s["idx"])
         if local_idx is None: continue
-        raw_label = model.generate(time_prompt(raw, {"idx": local_idx, "t_ms": s["t_ms"]})).strip()
+        raw_label = model.generate("TASK time\n" + time_prompt(raw, {"idx": local_idx, "t_ms": s["t_ms"]})).strip()
         if parse_label(raw_label) == 1:
             selected.append({**s, "local_idx": local_idx})
     value_edits = []
     for s in selected:
         prompt = (add_prompt(raw, s["value"]) if condition.op == "add"
                   else set_prompt(raw, s["value"], s["local_idx"]))
+        prompt = ("TASK add\n" if condition.op == "add" else "TASK set\n") + prompt
         raw_value = model.generate(prompt).strip()
         value = parse_number(raw_value)
         if value is None: raise ValueError(f"no value for sample {s['idx']}: {raw_value!r}")

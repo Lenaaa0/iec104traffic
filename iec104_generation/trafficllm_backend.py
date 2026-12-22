@@ -538,6 +538,39 @@ class ChatGLM2Backend(ModelBackend):
         self.last_record = record
         return record
 
+    def generate_batch(self, prompts: List[str], batch_size: int = 16) -> List[str]:
+        """Batched generation with the same prompt template as generate().
+
+        Only batching/scheduling changes; the model, prompt format, and decoded
+        labels are untouched. Left padding is the only padding side ChatGLM2
+        supports.
+        """
+        import torch
+
+        self._load()
+        assert self._model is not None and self._tokenizer is not None
+        if not prompts:
+            return []
+        results: List[str] = []
+        params: Dict[str, Any] = {
+            "max_new_tokens": self.max_new_tokens,
+            "num_beams": self.num_beams,
+            "do_sample": self.do_sample,
+            "top_p": self.top_p if self.do_sample else 1.0,
+            "temperature": self.temperature if self.do_sample else 1.0,
+        }
+        for start in range(0, len(prompts), batch_size):
+            chunk = prompts[start:start + batch_size]
+            texts = [self._tokenizer.build_prompt(p, history=[]) for p in chunk]
+            inputs = self._tokenizer(texts, padding=True, return_tensors="pt").to(self.device)
+            with torch.inference_mode():
+                outputs = self._model.generate(**inputs, **params)
+            prompt_tokens = int(inputs["input_ids"].shape[1])
+            for row in outputs:
+                decoded = self._tokenizer.decode(row[prompt_tokens:], skip_special_tokens=True)
+                results.append(self._model.process_response(decoded))
+        return results
+
     # -- 辅助 -----------------------------------------------------------
 
     def unload(self) -> None:
