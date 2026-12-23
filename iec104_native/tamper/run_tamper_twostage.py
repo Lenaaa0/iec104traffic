@@ -23,7 +23,7 @@ from .score_value_minimal import parse_number
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INSTRUCTION = ROOT / "iec104_native/output/tamper_v1/instruction_unified_v4"
-DEFAULT_FIELD = ROOT / "iec104_native/output/tamper_v1/field_multitask_twostage_v1"
+DEFAULT_FIELD = ROOT / "iec104_native/output/tamper_v1/field_multitask_twostage_v4"
 
 
 def all_occurrences(flow):
@@ -71,6 +71,7 @@ def main():
     ap.add_argument("--field-adapter", type=Path, default=DEFAULT_FIELD)
     ap.add_argument("--model-path", type=Path, default=ROOT / "models/chatglm2/chatglm2-6b")
     ap.add_argument("--out", type=Path, required=True); ap.add_argument("--report", type=Path)
+    ap.add_argument("--batch-size", type=int, default=16)
     args = ap.parse_args()
     if bool(args.instruction) == bool(args.condition_json): ap.error("pass one condition source")
     normal_hash = hashlib.sha256(args.normal.read_bytes()).hexdigest()
@@ -88,25 +89,31 @@ def main():
     model = ChatGLM2Backend(str(args.model_path), str(args.field_adapter), pre_seq_len=128,
                             device="cuda", dtype="float16", max_new_tokens=16)
     target_samples_list, selected, reports = [], [], []
-    for s in samples:
-        raw_label = model.generate("TASK target\n" + target_prompt(raw, s)).strip()
-        if parse_label(raw_label) == 1:
-            target_samples_list.append(s)
+    target_prompts = ["TASK target\n" + target_prompt(raw, s) for s in samples]
+    target_raws = model.generate_batch(target_prompts, batch_size=args.batch_size)
+    target_samples_list = [s for s, raw_label in zip(samples, target_raws) if parse_label(raw_label) == 1]
     target_all = [s for s in samples if (s["ca"], s["type_id"], s["ioa"]) ==
                   (condition.ca, condition.type_id, condition.ioa)]
     local_by_global = {s["idx"]: i for i, s in enumerate(target_all)}
+    time_prompts, time_meta = [], []
     for s in target_samples_list:
         local_idx = local_by_global.get(s["idx"])
         if local_idx is None: continue
-        raw_label = model.generate("TASK time\n" + time_prompt(raw, {"idx": local_idx, "t_ms": s["t_ms"]})).strip()
+        time_prompts.append("TASK time\n" + time_prompt(raw, {"idx": local_idx, "t_ms": s["t_ms"]}))
+        time_meta.append((s, local_idx))
+    time_raws = model.generate_batch(time_prompts, batch_size=args.batch_size)
+    for (s, local_idx), raw_label in zip(time_meta, time_raws):
         if parse_label(raw_label) == 1:
             selected.append({**s, "local_idx": local_idx})
     value_edits = []
+    value_prompts = []
     for s in selected:
         prompt = (add_prompt(raw, s["value"]) if condition.op == "add"
                   else set_prompt(raw, s["value"], s["local_idx"]))
         prompt = ("TASK add\n" if condition.op == "add" else "TASK set\n") + prompt
-        raw_value = model.generate(prompt).strip()
+        value_prompts.append(prompt)
+    value_raws = model.generate_batch(value_prompts, batch_size=args.batch_size)
+    for s, raw_value in zip(selected, value_raws):
         value = parse_number(raw_value)
         if value is None: raise ValueError(f"no value for sample {s['idx']}: {raw_value!r}")
         value_edits.append({"idx": s["idx"], "value": normalize_value(value, condition.type_id)})
