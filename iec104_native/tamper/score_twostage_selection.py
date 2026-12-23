@@ -70,33 +70,52 @@ def main():
         true = [r for r in items if r["label"] == 1]
         sel_ids = {(r["sample_ca"], r["sample_type"], r["sample_ioa"], r["sample_idx"]) for r in selected}
         true_ids = {(r["sample_ca"], r["sample_type"], r["sample_ioa"], r["sample_idx"]) for r in true}
+        value_true_count = len(true)
+        value_true_correct = None
+        value_failures = []
         value_ok = None
         if args.with_values:
-            pred = {}
-            value_prompts = []
-            for r in selected:
+            value_true_correct = 0
+            value_prompts, value_meta = [], []
+            for r in true:
+                local_idx = local_by_global.get(r["sample_idx"])
+                if local_idx is None:
+                    value_failures.append({"condition": cid, "idx": r["sample_idx"], "t_ms": r["sample_t_ms"],
+                                           "reason": "no_target_local_index", "op": cond["op"]})
+                    continue
                 prompt = (add_prompt(cond, r["sample_value"]) if cond["op"] == "add"
-                          else set_prompt(cond, r["sample_value"], r["local_idx"]))
+                          else set_prompt(cond, r["sample_value"], local_idx))
                 if args.task_tokens:
                     prompt = ("TASK add\n" if cond["op"] == "add" else "TASK set\n") + prompt
                 value_prompts.append(prompt)
+                value_meta.append(r)
             value_raws = backend.generate_batch(value_prompts, batch_size=args.batch_size)
-            for r, raw in zip(selected, value_raws):
-                val = parse_number(raw)
-                if val is not None: pred[r["sample_idx"]] = val
-            value_ok = True
-            for r in true:
+            for r, raw in zip(value_meta, value_raws):
                 expected = (r["sample_value"] + cond["value"] if cond["op"] == "add" else cond["value"])
-                if not math.isclose(float(pred.get(r["sample_idx"], float("nan"))), float(expected), abs_tol=1e-6):
-                    value_ok = False; break
-        results.append({"condition": cid, "op": cond["op"], "selection_exact": sel_ids == true_ids,
+                val = parse_number(raw)
+                ok = val is not None and math.isclose(float(val), float(expected), abs_tol=1e-6)
+                if ok:
+                    value_true_correct += 1
+                else:
+                    value_failures.append({"condition": cid, "idx": r["sample_idx"], "t_ms": r["sample_t_ms"],
+                                           "op": cond["op"], "base": r["sample_value"], "delta": cond["value"],
+                                           "expected": expected, "predicted": val, "raw": raw.strip()})
+            value_ok = (value_true_correct == value_true_count)
+        target_exact = target_sel_ids == target_all_ids
+        pipeline_exact = (sel_ids == true_ids) and (value_ok is not False)
+        strict_exact = target_exact and pipeline_exact
+        results.append({"condition": cid, "op": cond["op"], "candidate_count": len(items),
+                        "empty_window": len(true) == 0, "selection_exact": sel_ids == true_ids,
+                        "target_exact": target_exact, "pipeline_exact": pipeline_exact,
+                        "strict_exact": strict_exact,
                         "target_true": len(target_all), "target_pred": len(target_rows),
                         "target_tp": len(target_sel_ids & target_all_ids),
                         "target_fp": len(target_sel_ids - target_all_ids),
                         "target_fn": len(target_all_ids - target_sel_ids),
                         "target_selected": len(target_rows), "selected": len(selected), "true": len(true),
                         "tp": len(sel_ids & true_ids), "fp": len(sel_ids - true_ids), "fn": len(true_ids - sel_ids),
-                        "value_ok": value_ok,
+                        "value_ok": value_ok, "value_true_count": value_true_count,
+                        "value_true_correct": value_true_correct, "value_failures": value_failures,
                         "false_positive_samples": [
                             {"ca": r["sample_ca"], "type": r["sample_type"], "ioa": r["sample_ioa"],
                              "idx": r["sample_idx"], "t_ms": r["sample_t_ms"]}
