@@ -24,6 +24,7 @@ def main():
     ap.add_argument("--with-values", action="store_true")
     ap.add_argument("--task-tokens", action="store_true")
     ap.add_argument("--batch-size", type=int, default=16)
+    ap.add_argument("--details", action="store_true")
     ap.add_argument("--out", type=Path, required=True)
     args = ap.parse_args()
     groups = defaultdict(list)
@@ -88,14 +89,22 @@ def main():
                 expected = (r["sample_value"] + cond["value"] if cond["op"] == "add" else cond["value"])
                 if not math.isclose(float(pred.get(r["sample_idx"], float("nan"))), float(expected), abs_tol=1e-6):
                     value_ok = False; break
-        results.append({"condition": cid, "selection_exact": sel_ids == true_ids,
+        results.append({"condition": cid, "op": cond["op"], "selection_exact": sel_ids == true_ids,
                         "target_true": len(target_all), "target_pred": len(target_rows),
                         "target_tp": len(target_sel_ids & target_all_ids),
                         "target_fp": len(target_sel_ids - target_all_ids),
                         "target_fn": len(target_all_ids - target_sel_ids),
                         "target_selected": len(target_rows), "selected": len(selected), "true": len(true),
                         "tp": len(sel_ids & true_ids), "fp": len(sel_ids - true_ids), "fn": len(true_ids - sel_ids),
-                        "value_ok": value_ok})
+                        "value_ok": value_ok,
+                        "false_positive_samples": [
+                            {"ca": r["sample_ca"], "type": r["sample_type"], "ioa": r["sample_ioa"],
+                             "idx": r["sample_idx"], "t_ms": r["sample_t_ms"]}
+                            for r in selected if (r["sample_ca"], r["sample_type"], r["sample_ioa"], r["sample_idx"]) not in true_ids],
+                        "target_false_samples": [
+                            {"ca": r["sample_ca"], "type": r["sample_type"], "ioa": r["sample_ioa"],
+                             "idx": r["sample_idx"], "t_ms": r["sample_t_ms"]}
+                            for r in target_rows if (r["sample_ca"], r["sample_type"], r["sample_ioa"], r["sample_idx"]) not in target_all_ids]})
         if ci % 5 == 0:
             print(f"{ci}/{len(cids)} exact={sum(r['selection_exact'] for r in results)/len(results):.4f}", flush=True)
     tp = sum(r["tp"] for r in results); fp = sum(r["fp"] for r in results); fn = sum(r["fn"] for r in results)
@@ -107,6 +116,8 @@ def main():
               "target_recall": ttp / (ttp + tfn) if ttp + tfn else 0.0}
     if args.with_values:
         result["value_exact"] = sum(bool(r["value_ok"]) for r in results) / len(results)
+    if args.details:
+        result["details"] = results
     args.out.parent.mkdir(parents=True, exist_ok=True); args.out.write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
