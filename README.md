@@ -57,17 +57,21 @@ python -m iec104_native.scripts.run_instruction \
 
 ## 运行环境与测试
 
-仓库存放源码、训练脚本和测试。运行上面的模型示例还需要本地权重。默认入口使用以下目录或文件：
+仓库存放源码、训练脚本、测试和当前推理适配器；运行模型示例还需要本地基础模型（未入库）。
+已入库权重及 SHA-256 见[当前推理权重清单](docs/INFERENCE_WEIGHTS.md)。默认入口使用以下目录或文件：
 
 | 用途 | 仓库内的相对路径 |
 |---|---|
-| 基础模型 | `models/chatglm2/chatglm2-6b/` |
-| 中文指令适配器 | `iec104_native/output/instruction_unified/adapter/` |
-| 正常与洪泛共用的流量适配器 | `iec104_native/output/sandi_fields/scene.pt` |
+| 基础模型（未入库） | `models/chatglm2/chatglm2-6b/` |
+| 中文指令适配器（已入库） | `iec104_native/output/instruction_unified/adapter/` |
+| 正常与洪泛共用的流量适配器（已入库） | `iec104_native/output/sandi_fields/scene.pt` |
+| 端口扫描流量适配器（已入库） | `iec104_native/output/sandi_portscan/adapter-v4.pt` |
 
 正常和洪泛默认共用同一份场景逐字段权重。正常生成检查总召唤和对时事务完整性。正常站点 6 默认按工况和重访历史抽样。其他站点保持原路径。可指定 `--normal-policy multiscale_v5` 复现上一版。详见[生成与离线分类说明](docs/REVISIT_CALIBRATION.md)和[十组对照与外部验证](reports/normal_revisit_2026-12-12/README.md)。洪泛使用洪泛场景标记及对应点表。指令理解适配器独立负责中文参数解析。
 
 站点 6 的正常流量可显式加载[正常专用 LoRA 和字段层权重](docs/NORMAL_ADAPTER.md)。[本轮报告和三个离线样本](reports/transfer_generation_2026-12-12/README.md)列出了同种子对照、外部短连接的验证限制、连接和站级误报。筛查只用于离线复核。
+
+篡改场景使用独立训练的两个适配器：中文条件解析 `iec104_native/output/tamper_v1/instruction_unified_v4/` 与目标/时间/值共用的字段适配器 `iec104_native/output/tamper_v1/field_multitask_twostage_v4/`，均已入库。两者的分工见[当前推理权重清单](docs/INFERENCE_WEIGHTS.md)。
 
 例如生成指定速率的离线洪泛样本：
 
